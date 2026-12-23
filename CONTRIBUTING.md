@@ -10,7 +10,7 @@ Thanks for your interest in contributing to VisionClaude! This guide will help y
    git clone https://github.com/YOUR-USERNAME/visionclaude.git
    cd visionclaude/ClaudeVision
    ```
-3. **Run the setup** to install dependencies:
+3. **Choose your setup**. For native live voice use [the live guide](ClaudeVision/docs/LIVE.md). Only use the original installer for the Claude gateway:
    ```bash
    ./setup.sh
    ```
@@ -34,6 +34,19 @@ ClaudeVision/
 ```
 
 ## Development Workflow
+
+### Live broker and protocols
+
+From `ClaudeVision/server`, run `npm ci`, `npm run build`, then `npm test`. The tests use the actual HTTP handler and a simulated provider, not API keys. Keep provider endpoints fixed and add a contract test for each negotiated model.
+
+From `ClaudeVision/ios`, run these checks without starting a call:
+
+```bash
+swiftc ClaudeVision/Models/{ChatModels,ClaudeConfig,LiveSession}.swift Tests/LiveChecks.swift -o /tmp/vision-live-checks
+/tmp/vision-live-checks
+```
+
+Keep the checked-in Xcode project and `project.yml` in sync. No provider credentials belong in either file. The [device checklist](ClaudeVision/docs/LIVE.md#device-checklist) covers the tests that a build cannot perform.
 
 ### Gateway Server
 
@@ -69,7 +82,7 @@ open ClaudeVision.xcodeproj
 
 - Android app
 - Additional TTS providers (OpenAI, Google)
-- WebRTC streaming for lower latency
+- On-device WebRTC media statistics for comparing providers
 - Multi-language speech recognition
 - Photo capture mode (high-res snapshots for Claude)
 - Widget for quick access

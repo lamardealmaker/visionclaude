@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CoreVideo
 import UIKit
 import AVFoundation
 
@@ -36,6 +37,14 @@ class SessionViewModel: ObservableObject {
                 disconnect()
                 transcript.removeAll()
                 errorMessage = nil
+            } else if !usesLive && (config.gatewayHost != oldValue.gatewayHost ||
+                                     config.gatewayPort != oldValue.gatewayPort ||
+                                     config.channelToken != oldValue.channelToken) {
+                // Don't let an old connection retry with half-edited settings.
+                disconnect()
+            }
+            if config.displayCues != oldValue.displayCues {
+                rayBanManager.setDisplayEnabled(config.displayCues == true)
             }
             bridge.updateConfig(config)
             speechManager.configureElevenLabs(
@@ -225,14 +234,13 @@ class SessionViewModel: ObservableObject {
             errorMessage = "Add the Claude channel token in Settings, or choose a live model."
             return
         }
-        guard !config.gatewayHost.isEmpty, (1...65535).contains(config.gatewayPort),
-              !config.gatewayHost.contains(where: { $0.isWhitespace || "/?#@".contains($0) }) else {
-            errorMessage = "Check the Claude channel host and port in Settings."
+        guard config.wsURL != nil else {
+            errorMessage = "Enter the Mac hostname or IPv4 address in Host, and the port separately."
             return
         }
 
         _ = await speechManager.requestAuthorization()
-        guard !usesLive, !Task.isCancelled else { return }
+        guard !usesLive, !Task.isCancelled, config.wsURL != nil, !config.channelToken.isEmpty else { return }
         // The original Claude Code channel is separate from paid live calls.
         bridge.mode = .channel
         bridge.connectWebSocket()
@@ -303,7 +311,8 @@ class SessionViewModel: ObservableObject {
                     self.transcript.append(row)
                     if self.transcript.count > 60 { self.transcript.removeFirst() }
                 }
-                if row.role == .assistant { self.rayBanManager.showCue(row.text) }
+            case .displayCue(let cue):
+                self.rayBanManager.showCue(cue)
             case .failure(let message): self.finishLive(error: message)
             case .ended: self.finishLive()
             }
@@ -396,8 +405,8 @@ class SessionViewModel: ObservableObject {
                 liveCall?.setVideo(false)
             }
         } else if sharingCamera && livePhase == .active {
-            if status.isConnected { liveCall?.setVideo(true) }
-            if case .disconnected = status { liveCall?.setVideo(false) }
+            liveCall?.setVideo(status.isConnected)
+            if case .disconnected = status { sharingCamera = false }
         }
     }
 
@@ -446,7 +455,7 @@ class SessionViewModel: ObservableObject {
             case .rayBan:
                 rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
                 rayBanManager.onLiveFrame = forward
-                rayBanManager.wantsDisplay = config.displayCues == true
+                rayBanManager.setDisplayEnabled(config.displayCues == true)
                 try rayBanManager.start()
             }
             errorMessage = nil

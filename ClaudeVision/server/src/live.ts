@@ -1,8 +1,9 @@
-import "dotenv/config";
+import { config } from "dotenv";
 import { createLiveBroker } from "./live-broker.js";
 
 // Deliberately separate from the Claude gateway. No tool discovery or MCP
 // subprocesses, no client-supplied URLs, no media handling, no auth bypass.
+config({ path: ".env.live" });
 const port = Number(process.env.LIVE_PORT || 18791);
 const host = process.env.LIVE_HOST || "127.0.0.1";
 if (!Number.isInteger(port) || port < 1 || port > 65535) {

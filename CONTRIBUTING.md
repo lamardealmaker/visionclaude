@@ -140,7 +140,7 @@ open ClaudeVision.xcodeproj
 
 ## Security
 
-- **Never commit API keys** — they belong in `.env` (git-ignored)
+- **Never commit API keys**: use `.env.live` for the live broker and `.env` for the Claude gateway. Both are git-ignored.
 - **Never commit** `node_modules/`, `DerivedData/`, or `.xcuserstate`
 - Report security vulnerabilities privately via GitHub
 

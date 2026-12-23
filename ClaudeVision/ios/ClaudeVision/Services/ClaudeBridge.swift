@@ -1,5 +1,5 @@
 import Foundation
-import AVFoundation
+import Combine
 
 /// Bridges the iOS app to either:
 /// - Channel mode (WebSocket → Claude Code session, uses ALL your MCP tools + skills)
@@ -42,20 +42,17 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     // MARK: - Channel Mode (WebSocket)
 
     func connectWebSocket(retry: Bool = false) {
-        guard config.liveModel == nil else { return }
+        guard config.liveModel == nil, !config.channelToken.isEmpty,
+              let wsURL = config.wsURL else { return }
         webSocket?.cancel(with: .goingAway, reason: nil)
         urlSession?.invalidateAndCancel()
         isManualDisconnect = false
         if !retry { reconnectAttempts = 0 }
 
-        let wsURL = config.wsURL
-
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
         self.urlSession = session
         var request = URLRequest(url: wsURL)
-        if !config.channelToken.isEmpty {
-            request.setValue("Bearer \(config.channelToken)", forHTTPHeaderField: "Authorization")
-        }
+        request.setValue("Bearer \(config.channelToken)", forHTTPHeaderField: "Authorization")
         let task = session.webSocketTask(with: request)
         self.webSocket = task
         task.resume()
@@ -123,8 +120,8 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 let replyText = json["text"] as? String ?? ""
                 let audioUrl = json["audio_url"] as? String
                 let fullAudioUrl: String?
-                if let audioPath = audioUrl {
-                    fullAudioUrl = "http://\(self.config.gatewayHost):\(self.config.gatewayPort)\(audioPath)"
+                if let audioPath = audioUrl, let base = self.config.baseURL, audioPath.hasPrefix("/") {
+                    fullAudioUrl = base.absoluteString + audioPath
                 } else {
                     fullAudioUrl = nil
                 }
@@ -173,7 +170,7 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Upload image via HTTP multipart (for large images, avoids base64 bloat over WS)
     func uploadImage(text: String, image: Data, source: String = "iphone") async throws {
-        let url = URL(string: "http://\(config.gatewayHost):\(config.gatewayPort)/upload")!
+        guard let url = config.baseURL?.appendingPathComponent("upload") else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         if !config.channelToken.isEmpty {
@@ -215,7 +212,8 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let base64Images = images.map { $0.base64EncodedString() }
         let request = ChatRequest(text: text, images: base64Images, conversation_id: conversationId)
 
-        var urlRequest = URLRequest(url: config.chatURL)
+        guard let url = config.baseURL?.appendingPathComponent("chat") else { throw URLError(.badURL) }
+        var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.timeoutInterval = 60
@@ -233,7 +231,7 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
 
     func checkHealth() async throws -> HealthResponse {
-        let url = config.healthURL
+        guard let url = config.baseURL?.appendingPathComponent("health") else { throw URLError(.badURL) }
         let (data, _) = try await URLSession.shared.data(from: url)
         return try JSONDecoder().decode(HealthResponse.self, from: data)
     }

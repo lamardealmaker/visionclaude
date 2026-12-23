@@ -76,7 +76,7 @@ async function negotiate(offer: Offer, key: string, signal: AbortSignal, send: t
 }
 
 export function createLiveBroker(config: Config, send: typeof fetch = fetch) {
-  if (!/^\S{32,256}$/.test(config.token) || [config.openai, config.gemini].includes(config.token)) {
+  if (!/^[!-~]{32,256}$/.test(config.token) || [config.openai, config.gemini].includes(config.token)) {
     throw new Error("Set a separate, random LIVE_TOKEN (32 to 256 characters).");
   }
   const available = models.filter(model => model === "gpt-live-1.2" ? config.openai : config.gemini);

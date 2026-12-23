@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreVideo
 import Foundation
 import WebRTC
 
@@ -23,6 +24,7 @@ final class LiveCall: NSObject {
     private var source: RTCVideoSource?
     private var capturer: RTCVideoCapturer?
     private var lastFrame: UInt64 = 0
+    private var sharing: Bool?
     private var ready = false
     private var ending = false
     private var watchdog: Task<Void, Never>?
@@ -88,9 +90,7 @@ final class LiveCall: NSObject {
         }
         let answer = try await broker.answer(model: model, sdp: sdp, mode: mode)
         try Task.checkCancellation()
-        supportsVideo = answer.split(whereSeparator: \.isNewline).contains {
-            $0.hasPrefix("m=video ") && !$0.hasPrefix("m=video 0 ")
-        }
+        supportsVideo = LiveSDP.acceptsVideo(answer)
         try await pc.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: answer))
     }
 
@@ -100,6 +100,8 @@ final class LiveCall: NSObject {
 
     func setVideo(_ enabled: Bool) {
         let share = enabled && supportsVideo && ready && !ending
+        guard sharing != share else { return }
+        sharing = share
         video?.isEnabled = share
         sender?.track = share ? video : nil
         lastFrame = 0
@@ -183,7 +185,13 @@ final class LiveCall: NSObject {
             setVideo(false)
             AudioSessionManager.shared.routeToBluetoothMicIfAvailable()
             onEvent?(.ready)
-        case .caption:
+        case .caption(let row):
+            guard ready, !ending else { return }
+            onEvent?(event)
+            // OpenAI supplies timed deltas, not turn boundaries. Debounce
+            // only a complete, still-eligible candidate, never a row suffix.
+            if model == .openAI && row.role == .assistant { onEvent?(.displayCue(events.openAICue)) }
+        case .displayCue:
             if ready && !ending { onEvent?(event) }
         case .ended: finish()
         case .failure(let reason): finish(reason)

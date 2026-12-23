@@ -9,12 +9,12 @@ On the Mac, from the repository root:
 ```bash
 cd ClaudeVision/server
 npm ci
-cp -n .env.example .env
-chmod 600 .env
+cp -n .env.live.example .env.live
+chmod 600 .env.live
 openssl rand -hex 32
 ```
 
-Put the random value in `LIVE_TOKEN` in the untracked `.env`. Use a dedicated token, not a channel token or an API key. Add at least one provider key:
+Put the random value in `LIVE_TOKEN` in the untracked `.env.live`. Use a dedicated token, not a channel token or an API key. Don't put these values in the Claude gateway's `.env` or export them in your shell profile. Add at least one provider key to `.env.live`:
 
 | Variable | What it unlocks |
 |---|---|
@@ -56,7 +56,7 @@ Use a consenting adult and a non-sensitive scene. Get permission before streamin
 
 - **Voice:** Verify each provisioned model starts only after a tap. Interrupt a spoken reply. Check both speakers' captions and the selected audio route. Turn the mic off and verify the provider hears nothing new.
 - **Video:** Ask about a printed word, change it, then stop sharing. Verify the camera indicator clears. Previously sent images may remain in the model's context. Deny camera permission and confirm voice still works.
-- **Glasses:** Repeat with regular and Display glasses. Check one short card, Dismiss, timeout and a long reply. Confirm Display failure does not stop the camera. Check the headset route after the Wi-Fi change.
+- **Glasses:** Repeat with regular and Display glasses. Check one short card, Dismiss, timeout and a long reply. Stop and quickly restart video. Confirm Display failure does not stop the camera. In Claude Code, turn off Display while a card is visible and verify the next reply stays off the lens. Check the headset route after the Wi-Fi change.
 - **End:** Cancel while connecting, background during video, and interrupt audio. Check the phone's capture indicators clear, the call does not restart and there is no automatic switch to Claude. Confirm provider usage and charges in the actual project.
 - **Legacy:** Switch back to Claude Code and check one snapshot, one spoken reply and a permission-gated tool request. No live transcript should follow the switch.
 

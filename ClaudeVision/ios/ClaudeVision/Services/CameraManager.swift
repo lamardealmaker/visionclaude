@@ -1,5 +1,7 @@
 import Foundation
 import AVFoundation
+import Combine
+import CoreVideo
 import UIKit
 
 // MARK: - Detected Code Model

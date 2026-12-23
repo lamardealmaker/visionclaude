@@ -82,6 +82,7 @@ struct SettingsView: View {
                             onConnect()
                             dismiss()
                         }.fontWeight(.semibold)
+                            .disabled(config.wsURL == nil || config.channelToken.isEmpty)
                     }
                 }
             }
@@ -248,6 +249,10 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
+            if !config.gatewayHost.isEmpty && config.wsURL == nil {
+                Text("Enter just the hostname or IPv4 address in Host. Use a separate port from 1 to 65535.")
+                    .font(.callout).foregroundStyle(.red)
+            }
 
             // Test Connection Button
             Button {
@@ -279,13 +284,13 @@ struct SettingsView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
-            }
+            }.disabled(isTesting || config.wsURL == nil)
         } header: {
-            Label("Gateway Connection", systemImage: "network")
+            Label("Claude Code channel", systemImage: "network")
                 .textCase(nil)
                 .font(.subheadline.weight(.semibold))
         } footer: {
-            Text("Enter the address of your VisionClaude gateway server. The channel token enables direct Claude Code integration.")
+            Text("Use your Mac's hostname or IPv4 address and the token printed by the Claude Code channel.")
         }
     }
 
@@ -423,31 +428,31 @@ struct SettingsView: View {
             }
 
             if config.liveModel == nil {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 14) {
-                    settingIcon("timer", color: .purple)
-                    Text("Frame Interval")
-                    Spacer()
-                    Text("\(config.videoFrameInterval, specifier: "%.1f")s")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 14) {
+                        settingIcon("timer", color: .purple)
+                        Text("Frame Interval")
+                        Spacer()
+                        Text("\(config.videoFrameInterval, specifier: "%.1f")s")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $config.videoFrameInterval, in: 0.5...5.0, step: 0.5)
+                        .tint(accentColor)
                 }
-                Slider(value: $config.videoFrameInterval, in: 0.5...5.0, step: 0.5)
-                    .tint(accentColor)
-            }
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 14) {
-                    settingIcon("photo.badge.checkmark", color: .purple)
-                    Text("JPEG Quality")
-                    Spacer()
-                    Text("\(Int(config.videoJPEGQuality * 100))%")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 14) {
+                        settingIcon("photo.badge.checkmark", color: .purple)
+                        Text("JPEG Quality")
+                        Spacer()
+                        Text("\(Int(config.videoJPEGQuality * 100))%")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $config.videoJPEGQuality, in: 0.1...1.0, step: 0.1)
+                        .tint(accentColor)
                 }
-                Slider(value: $config.videoJPEGQuality, in: 0.1...1.0, step: 0.1)
-                    .tint(accentColor)
-            }
             }
         } header: {
             Label("Camera Source", systemImage: "camera")

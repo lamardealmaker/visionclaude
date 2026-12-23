@@ -11,6 +11,7 @@ ios/DerivedData/
 
 # Environment (contains API key!)
 .env
+.env.live
 server/.env
 *.env.local
 

@@ -29,6 +29,32 @@ enum LiveModel: String, Codable, CaseIterable {
 
 enum LivePhase { case idle, connecting, active, ending }
 
+/// The offer has one send-only video section. An answer can keep its port
+/// while declining to receive video. Directions are from the peer's viewpoint.
+enum LiveSDP {
+    static func acceptsVideo(_ answer: String) -> Bool {
+        var media = ""
+        var accepts = true // SDP defaults to sendrecv unless overridden.
+        for line in answer.split(whereSeparator: \.isNewline) {
+            if line.hasPrefix("m=") {
+                if media == "m=video" { break }
+                let fields = line.split(separator: " ")
+                media = String(fields[0])
+                if media == "m=video" {
+                    guard fields.count >= 4, let port = UInt16(fields[1]), port != 0 else { return false }
+                }
+            } else if media.isEmpty || media == "m=video" {
+                switch line {
+                case "a=inactive", "a=sendonly": accepts = false
+                case "a=recvonly", "a=sendrecv": accepts = true
+                default: break
+                }
+            }
+        }
+        return media == "m=video" && accepts
+    }
+}
+
 struct LiveIssue: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
@@ -69,6 +95,7 @@ struct BrokerOrigin {
 enum LiveEvent {
     case ready
     case caption(TranscriptMessage)
+    case displayCue(String?)
     case ended
     case failure(String)
 }
@@ -80,6 +107,10 @@ struct LiveEvents {
     private var streams: [String: Bool] = [:]
     private var rows: [String: TranscriptMessage] = [:]
     private var lastEnd: [String: Double] = [:]
+    // An absent candidate stays disqualified until the next utterance.
+    // Wrapping a long caption into a new UI row never starts a fresh cue.
+    private var candidates: [String: String] = [:]
+    var openAICue: String? { candidates["session.output_transcript.delta"].flatMap(Self.cue) }
 
     init(_ model: LiveModel) { self.model = model }
 
@@ -115,16 +146,20 @@ struct LiveEvents {
         guard let id = json["transcript_id"] as? String, !id.isEmpty, id.count <= 256 else { return nil }
         switch type {
         case "output.transcript.start":
-            guard streams.count < 16 else { return nil }
-            streams[id] = json["source"] as? String == "user"
+            guard streams.count < 16, streams[id] == nil,
+                  let speaker = json["source"] as? String, ["user", "model"].contains(speaker) else { return nil }
+            streams[id] = speaker == "user"
+            if speaker == "model" { candidates[id] = "" }
             rows[id] = nil
         case "output.transcript.delta":
             guard json["transcription_type"] as? String != "interim",
                   let user = streams[id], let text = json["text"] as? String else { return nil }
             return append(text, key: id, user: user)
         case "output.transcript.stop":
-            streams[id] = nil
+            let user = streams.removeValue(forKey: id)
             rows[id] = nil
+            let candidate = candidates.removeValue(forKey: id)
+            if user == false { return .displayCue(candidate.flatMap(Self.cue)) }
         default: break
         }
         return nil
@@ -136,6 +171,11 @@ struct LiveEvents {
         var row = rows[key]
         if let start, let previous = lastEnd[key], start - previous >= 900 { row = nil }
         if let end { lastEnd[key] = end }
+        if model == .openAI && !user && row == nil { candidates[key] = "" }
+        if let prefix = candidates[key] {
+            let full = prefix + text
+            candidates[key] = full.count <= 88 && full.split(whereSeparator: \.isWhitespace).count <= 12 ? full : nil
+        }
         if let existing = row, existing.text.count >= 160,
            text.first?.isWhitespace == true || existing.text.last?.isWhitespace == true {
             row = nil

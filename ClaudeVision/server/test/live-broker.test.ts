@@ -34,7 +34,8 @@ async function fixture(t: TestContext, replies: Response[] = [], config = keys) 
 }
 
 test("startup refuses weak, reused or missing credentials", () => {
-  for (const config of [{ ...keys, token: "" }, { ...keys, openai: token }, { token }]) {
+  for (const config of [{ ...keys, token: "" }, { ...keys, token: token + "é" },
+                        { ...keys, token: token + " " }, { ...keys, openai: token }, { token }]) {
     assert.throws(() => createLiveBroker(config));
   }
 });
@@ -128,4 +129,33 @@ test("bad responses are redacted and repeated session starts are capped", async 
     assert.doesNotMatch(await res.text(), /sensitive|test-key/);
   }
   assert.equal(requests.length, 6);
+});
+
+test("leaving during setup cancels the in-flight provider request", { timeout: 4000 }, async t => {
+  let started!: () => void;
+  const pending = new Promise<void>(resolve => { started = resolve; });
+  let aborted!: () => void;
+  const cancelled = new Promise<void>(resolve => { aborted = resolve; });
+  const app = createLiveBroker(keys, async (_url, options) => {
+    const signal = options?.signal;
+    assert(signal);
+    started();
+    await once(signal, "abort");
+    aborted();
+    throw new Error("aborted");
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  const controller = new AbortController();
+  const response = fetch("http://127.0.0.1:" + address.port + "/live/session", {
+    method: "POST", signal: controller.signal, body: JSON.stringify(offer),
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+  });
+  await pending;
+  controller.abort();
+  await assert.rejects(response, { name: "AbortError" });
+  await cancelled;
 });

@@ -39,11 +39,15 @@ MCP describes tool access. It is not a substitute for streaming media. The origi
 
 The separate Node REST gateway uses `npm start`, defaults to [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/overview.md) unless overridden, and can discover MCP servers. It is not required for live mode and is not an iPhone picker option. It shares port 18790 with the channel by default; do not run both on that port.
 
+The broker reads `.env.live`. The gateway reads `.env`. The gateway passes only the MCP SDK's default environment and each tool's explicit `env` settings to local tool processes. If a tool previously relied on inheriting a shell variable, configure it in that tool's local configuration instead.
+
 [LiveKit](https://docs.livekit.io/agents/models/realtime/) is transport and agent infrastructure, not an alternative foundation model. A one-person call can use provider WebRTC directly. Reconsider LiveKit for a coach joining a second device, synchronized multi-camera rooms or a server-side participant. That would introduce a media processor, extra infrastructure and new consent decisions.
 
 ## Camera and Display
 
-[Meta DAT for iOS](https://github.com/meta/meta-wearables-dat-ios/blob/main/CHANGELOG.md) supplies a single device session. After registration and camera authorization, attach a camera only when the session reports started. The optional Display capability is gated by device support and opt-in. A missing display must not break the camera. Only assistant replies qualify for a card, after a quiet interval, at most 12 words and 88 characters. Cards clear on Dismiss or after eight seconds. Voice remains enabled. There is no gaze tracking, spatial overlay, motion analysis or video replay.
+[Meta DAT for iOS](https://github.com/meta/meta-wearables-dat-ios/blob/main/CHANGELOG.md) supplies a single device session. After registration and camera authorization, the app waits for an eligible device and a started session before attaching its camera. Display also requires a compatible device and explicit opt-in. Turning off cues stops Display without ending the camera session.
+
+Only short assistant replies qualify for a card: at most 12 words and 88 characters. For Gemini the phone waits for the transcript stop event. For GPT-Live, the app groups timed fragments by pauses and waits 950 ms for quiet. A pause is an estimate, not a final transcript. Wrapping a long reply onto another phone row never makes that row eligible. Cards clear on Dismiss or after eight seconds. Voice remains enabled. There is no gaze tracking, spatial overlay, motion analysis or video replay.
 
 Glasses camera traffic can move the phone to the glasses' Wi-Fi network. Negotiate the live call first. If the phone then cannot reach the internet, check cellular service. A Mac reachable only on the original LAN may become unavailable to the original Claude channel. Display content uses Bluetooth LE.
 

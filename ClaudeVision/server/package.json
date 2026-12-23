@@ -6,6 +6,8 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
+    "live": "tsx src/live.ts",
+    "test": "tsx --test test/*.test.ts",
     "dev": "tsx watch src/index.ts"
   },
   "dependencies": {

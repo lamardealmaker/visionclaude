@@ -2,6 +2,7 @@
 node_modules/
 server/node_modules/
 package-lock.json
+!ClaudeVision/server/package-lock.json
 
 # Build output
 server/dist/

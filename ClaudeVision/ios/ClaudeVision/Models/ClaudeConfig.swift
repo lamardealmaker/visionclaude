@@ -9,6 +9,12 @@ struct ClaudeConfig: Codable {
     var elevenLabsAPIKey: String = ""
     var elevenLabsVoiceId: String = "21m00Tcm4TlvDq8ikWAM" // Rachel (default)
     var channelToken: String = ""
+    // Optional fields keep profiles saved by the Claude-only build readable.
+    // nil means Claude Code. The separate broker credential lives in Keychain.
+    var liveModel: LiveModel?
+    var liveBroker: String?
+    var displayCues: Bool?
+    var useGlasses: Bool?
 
     var baseURL: URL {
         URL(string: "http://\(gatewayHost):\(gatewayPort)")!
@@ -20,9 +26,6 @@ struct ClaudeConfig: Codable {
         comps.host = gatewayHost
         comps.port = gatewayPort
         comps.path = "/ws"
-        if !channelToken.isEmpty {
-            comps.queryItems = [URLQueryItem(name: "token", value: channelToken)]
-        }
         return comps.url!
     }
 

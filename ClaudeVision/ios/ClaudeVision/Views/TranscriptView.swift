@@ -15,7 +15,7 @@ struct TranscriptView: View {
                 .padding(.vertical, 12)
                 .padding(.horizontal, 4)
             }
-            .onChange(of: messages.count) { _, _ in
+            .onChange(of: messages.last?.text) { _, _ in
                 if let last = messages.last {
                     withAnimation(.easeOut(duration: 0.3)) {
                         proxy.scrollTo(last.id, anchor: .bottom)
@@ -39,7 +39,7 @@ struct MessageBubble: View {
 
             VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
                 // Role label
-                Text(isUser ? "You" : "Claude")
+                Text(isUser ? "You" : message.assistantName)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(isUser ? .blue : .orange)
                     .textCase(.uppercase)

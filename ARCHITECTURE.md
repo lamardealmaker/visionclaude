@@ -45,7 +45,14 @@ The broker reads `.env.live`. The gateway reads `.env`. The gateway passes only 
 
 ## Camera and Display
 
-[Meta DAT for iOS](https://github.com/meta/meta-wearables-dat-ios/blob/main/CHANGELOG.md) supplies a single device session. After registration and camera authorization, the app waits for an eligible device and a started session before attaching its camera. Display also requires a compatible device and explicit opt-in. Turning off cues stops Display without ending the camera session.
+[Meta DAT for iOS](https://github.com/meta/meta-wearables-dat-ios/blob/main/CHANGELOG.md) supplies a single device session. The app waits for registration, an eligible device and a started session before attaching capabilities. Camera source and cue destination are independent choices:
+
+| Camera source | Display off | Display on |
+|---|---|---|
+| iPhone Camera | No device session | Display only. Use a Display-capable selector. Do not request or attach the glasses camera. |
+| Meta Ray-Ban | Glasses camera only | Glasses camera with optional Display on the same session. If unsupported, keep the camera. |
+
+Turning off cues stops Display without ending the camera stream. In a live call, stopping video also tears down the optional Display session. A Display-only failure cannot switch the video source or stop iPhone capture.
 
 Only short assistant replies qualify for a card: at most 12 words and 88 characters. For Gemini the phone waits for the transcript stop event. For GPT-Live, the app groups timed fragments by pauses and waits 950 ms for quiet. A pause is an estimate, not a final transcript. Wrapping a long reply onto another phone row never makes that row eligible. Cards clear on Dismiss or after eight seconds. Voice remains enabled. There is no gaze tracking, spatial overlay, motion analysis or video replay.
 

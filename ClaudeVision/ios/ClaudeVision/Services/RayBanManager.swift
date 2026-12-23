@@ -1,14 +1,16 @@
+import Foundation
+#if !TEST_WEARABLES
 import Combine
 import CoreMedia
 import CoreVideo
-import Foundation
 import UIKit
 import MWDATCore
 import MWDATCamera
 import MWDATDisplay
+#endif
 
-/// A single DAT device session owns both capabilities. Display is optional:
-/// a failed or unsupported display must never take down the glasses camera.
+/// A single DAT device session owns the camera, Display, or both. In tripod
+/// mode the iPhone captures the scene and the glasses are output only.
 @MainActor
 final class RayBanManager: ObservableObject, FrameSource {
     @Published private(set) var latestFrame: Data?
@@ -23,6 +25,7 @@ final class RayBanManager: ObservableObject, FrameSource {
     let sourceType: FrameSourceType = .rayBan
     var onLiveFrame: ((CVPixelBuffer) -> Void)?
     private var wantsDisplay = false
+    private var displayOnly = false
 
     private var selector: AutoDeviceSelector?
     private var session: DeviceSession?
@@ -34,13 +37,14 @@ final class RayBanManager: ObservableObject, FrameSource {
     private var registrationTask: Task<Void, Never>?
     private var sessionTask: Task<Void, Never>?
     private var timeout: Task<Void, Never>?
-    private var cueTask: Task<Void, Never>?
+    private var pendingCue: Task<Void, Never>?
+    private var expiry: Task<Void, Never>?
+    private var visibleCue: UUID?
     private var frameInterval = 1.0
     private var jpegQuality: CGFloat = 0.85
     private var lastCapture = Date.distantPast
     private var lastPreview = Date.distantPast
     private var generation = UUID()
-    private var cueID = UUID()
 
     func configure(frameInterval: TimeInterval, jpegQuality: CGFloat) {
         self.frameInterval = frameInterval
@@ -91,9 +95,28 @@ final class RayBanManager: ObservableObject, FrameSource {
     }
 
     func start() throws {
+        try startSession(displayOnly: false)
+    }
+
+    // No glasses camera capability, camera approval or Wi-Fi stream. Failure
+    // here must not tear down or change the independent iPhone camera.
+    func startDisplayOnly() {
+        guard sessionTask == nil else { return }
+        guard isRegistered else {
+            displayStatus = "Register glasses"
+            return
+        }
+        wantsDisplay = true
+        do { try startSession(displayOnly: true) }
+        catch { displayStatus = "Unavailable" }
+    }
+
+    private func startSession(displayOnly: Bool) throws {
         guard sessionTask == nil else { return }
         guard isRegistered else { throw LiveIssue("Connect glasses in Settings first.") }
-        connectionStatus = .connecting
+        self.displayOnly = displayOnly
+        if displayOnly { displayStatus = "Connecting" }
+        else { connectionStatus = .connecting }
         let id = generation
         let wearables = Wearables.shared
         timeout = Task { [weak self] in
@@ -115,13 +138,18 @@ final class RayBanManager: ObservableObject, FrameSource {
                     }
                     self?.retiringSession = nil
                 }
-                let permission = try await wearables.checkPermissionStatus(.camera)
-                guard !Task.isCancelled, self?.generation == id else { return }
-                self?.hasCameraPermission = permission == .granted
-                guard permission == .granted else {
-                    throw LiveIssue("Allow the glasses camera in Settings before sharing.")
+                let selector: AutoDeviceSelector
+                if displayOnly {
+                    selector = AutoDeviceSelector(wearables: wearables, filter: { $0.supportsDisplay() })
+                } else {
+                    let permission = try await wearables.checkPermissionStatus(.camera)
+                    guard !Task.isCancelled, self?.generation == id else { return }
+                    self?.hasCameraPermission = permission == .granted
+                    guard permission == .granted else {
+                        throw LiveIssue("Allow the glasses camera in Settings before sharing.")
+                    }
+                    selector = AutoDeviceSelector(wearables: wearables)
                 }
-                let selector = AutoDeviceSelector(wearables: wearables)
                 self?.selector = selector
                 if selector.activeDevice == nil {
                     for await device in selector.activeDeviceStream() {
@@ -143,19 +171,22 @@ final class RayBanManager: ObservableObject, FrameSource {
                     guard !Task.isCancelled, self?.generation == id else { return }
                     switch state {
                     case .started:
-                        if self?.camera == nil { try self?.attach(to: session, id: id) }
-                    case .paused, .stopping: self?.connectionStatus = .connecting
+                        self?.hasActiveDevice = true
+                        self?.glassesName = session.device?.name ?? "Meta Ray-Ban"
+                        if !displayOnly && self?.camera == nil { try self?.attachCamera(to: session, id: id) }
+                        self?.attachDisplayIfNeeded()
+                    case .paused, .stopping:
+                        if !displayOnly { self?.connectionStatus = .connecting }
                     case .stopped: throw LiveIssue("Glasses disconnected. Check Bluetooth and open both hinges.")
                     default: break
                     }
                 }
+                if !Task.isCancelled { self?.fail("Glasses session ended.", id) }
             } catch { self?.fail(error.localizedDescription, id) }
         }
     }
 
-    private func attach(to session: DeviceSession, id: UUID) throws {
-        hasActiveDevice = true
-        glassesName = session.device?.name ?? "Meta Ray-Ban"
+    private func attachCamera(to session: DeviceSession, id: UUID) throws {
         let config = StreamConfiguration(videoCodec: .raw, resolution: .high, frameRate: 15)
         guard let camera = try session.addCamera(config: config) else {
             throw LiveIssue("Camera unavailable on these glasses.")
@@ -167,10 +198,9 @@ final class RayBanManager: ObservableObject, FrameSource {
                 guard let self, self.generation == id else { return }
                 switch state {
                 case .streaming: self.connectionStatus = self.isRunning ? .connected : .connecting
-                case .paused, .waitingForDevice, .starting: self.connectionStatus = .connecting
+                case .paused, .waitingForDevice, .starting, .stopping: self.connectionStatus = .connecting
                 case .stopped:
                     if self.isRunning { self.fail("Glasses stopped streaming.", id) }
-                default: break
                 }
             }
         })
@@ -188,7 +218,6 @@ final class RayBanManager: ObservableObject, FrameSource {
             }
         })
         stream.start()
-        attachDisplayIfNeeded()
     }
 
     func setDisplayEnabled(_ enabled: Bool) {
@@ -197,9 +226,16 @@ final class RayBanManager: ObservableObject, FrameSource {
             attachDisplayIfNeeded()
             return
         }
-        cueID = UUID()
-        cueTask?.cancel()
-        cueTask = nil
+        if displayOnly { stop() } else { stopDisplay() }
+    }
+
+    private func stopDisplay() {
+        wantsDisplay = false
+        pendingCue?.cancel()
+        pendingCue = nil
+        expiry?.cancel()
+        expiry = nil
+        visibleCue = nil
         if let listener = displayListener { Task { await listener.cancel() } }
         displayListener = nil
         // Stopping the capability removes its card and tap handlers without
@@ -210,7 +246,7 @@ final class RayBanManager: ObservableObject, FrameSource {
     }
 
     private func attachDisplayIfNeeded() {
-        guard wantsDisplay, display == nil, camera != nil,
+        guard wantsDisplay, display == nil, displayOnly || camera != nil,
               let session, session.state == .started else { return }
         guard session.device?.supportsDisplay() == true else {
             displayStatus = "No display on these glasses"
@@ -223,7 +259,10 @@ final class RayBanManager: ObservableObject, FrameSource {
             displayListener = display.statePublisher.listen { [weak self, weak display] state in
                 Task { @MainActor in
                     guard let self, let display, self.wantsDisplay, self.display === display else { return }
-                    if state == .started { self.displayStatus = "Ready" }
+                    if state == .started {
+                        if self.displayOnly { self.timeout?.cancel() }
+                        self.displayStatus = "Ready"
+                    }
                     if state == .stopped { self.displayStatus = "Unavailable" }
                 }
             }
@@ -251,19 +290,18 @@ final class RayBanManager: ObservableObject, FrameSource {
     }
 
     func showCue(_ text: String?) {
+        // Speech can keep streaming for minutes. Only cancel a pending
+        // candidate. A displayed card retains its own Dismiss and expiry.
+        pendingCue?.cancel()
         guard wantsDisplay, let display, display.state == .started else { return }
-        cueTask?.cancel()
-        cueID = UUID()
-        let id = cueID
-        cueTask = Task { [weak self] in
+        guard let cue = text.flatMap(LiveEvents.cue) else { return }
+        pendingCue = Task { [weak self] in
+            let id = UUID()
             do {
-                // Never refresh a HUD on every speech fragment.
                 try await Task.sleep(for: .milliseconds(950))
-                guard let cue = text.flatMap(LiveEvents.cue), self?.cueID == id,
-                      self?.wantsDisplay == true, self?.display === display, display.state == .started else {
-                    await self?.dismiss(id)
-                    return
-                }
+                guard let self, !Task.isCancelled, self.wantsDisplay,
+                      self.display === display, display.state == .started else { return }
+                self.pendingCue = nil
                 let card = FlexBox(direction: .column, spacing: 12) {
                     MWDATDisplay.Text("VisionClaude", style: .meta, color: .secondary)
                     MWDATDisplay.Text(cue, style: .body)
@@ -272,32 +310,40 @@ final class RayBanManager: ObservableObject, FrameSource {
                     }
                 }.padding(20).background(.card)
                 try await display.send(card)
-                guard self?.cueID == id else { return }
-                self?.displayStatus = "Ready"
-                try await Task.sleep(for: .seconds(8))
-                await self?.dismiss(id)
+                guard self.display === display, self.wantsDisplay else { return }
+                self.displayStatus = "Ready"
+                self.visibleCue = id
+                self.expiry?.cancel()
+                self.expiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                    await self?.dismiss(id)
+                }
             } catch is CancellationError {
                 return
             } catch {
-                if self?.cueID == id { self?.displayStatus = "Cue failed" }
+                if self?.display === display { self?.displayStatus = "Cue failed" }
             }
         }
     }
 
     private func dismiss(_ id: UUID) async {
-        guard cueID == id else { return }
+        guard visibleCue == id else { return }
+        visibleCue = nil
         try? await display?.clearDisplay()
     }
 
     private func fail(_ message: String, _ id: UUID) {
         guard generation == id else { return }
+        let outputOnly = displayOnly
         stop()
-        connectionStatus = .error(message)
+        if outputOnly { displayStatus = "Unavailable" }
+        else { connectionStatus = .error(message) }
     }
 
     func stop() {
         generation = UUID()
-        setDisplayEnabled(false)
+        stopDisplay()
+        displayOnly = false
         timeout?.cancel()
         sessionTask?.cancel()
         sessionTask = nil

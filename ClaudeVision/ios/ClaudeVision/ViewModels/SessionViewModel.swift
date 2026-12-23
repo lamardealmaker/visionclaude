@@ -44,7 +44,11 @@ class SessionViewModel: ObservableObject {
                 disconnect()
             }
             if config.displayCues != oldValue.displayCues {
-                rayBanManager.setDisplayEnabled(config.displayCues == true)
+                if activeFrameSource == .iPhone && cameraManager.isRunning && config.displayCues == true {
+                    rayBanManager.startDisplayOnly()
+                } else {
+                    rayBanManager.setDisplayEnabled(config.displayCues == true)
+                }
             }
             bridge.updateConfig(config)
             speechManager.configureElevenLabs(
@@ -397,6 +401,13 @@ class SessionViewModel: ObservableObject {
     private func cameraStatus(_ status: FrameSourceStatus, source: FrameSourceType) {
         guard activeFrameSource == source else { return }
         frameSourceStatus = status
+        if source == .iPhone && config.displayCues == true {
+            switch status {
+            case .connected: rayBanManager.startDisplayOnly()
+            case .error, .disconnected: rayBanManager.stop()
+            case .connecting: break
+            }
+        }
         if case .error(let message) = status {
             errorMessage = message
             // Both managers stop their capture before publishing a failure.

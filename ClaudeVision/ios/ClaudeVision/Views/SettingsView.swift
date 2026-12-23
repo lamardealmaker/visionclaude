@@ -528,7 +528,7 @@ struct SettingsView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
-            } else if !rayBanManager.hasCameraPermission {
+            } else if activeFrameSource == .rayBan && !rayBanManager.hasCameraPermission {
                 Button("Allow glasses camera in Meta AI") {
                     Task { await rayBanManager.requestCameraPermission() }
                 }
@@ -536,15 +536,15 @@ struct SettingsView: View {
             if case .error(let message) = rayBanManager.connectionStatus {
                 Text(message).font(.callout).foregroundStyle(.red)
             }
-            if activeFrameSource == .rayBan {
-                Toggle("Show short replies on Display", isOn: Binding(
-                    get: { config.displayCues == true }, set: { config.displayCues = $0 }
-                ))
-                if config.displayCues == true {
-                    Text("On compatible glasses, short replies appear while sharing the glasses camera. Dismiss the card or wait eight seconds. Voice stays on.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            Toggle("Show short replies on Display", isOn: Binding(
+                get: { config.displayCues == true }, set: { config.displayCues = $0 }
+            ))
+            if config.displayCues == true {
+                Text(activeFrameSource == .iPhone
+                     ? "Set your iPhone on a tripod to see your whole stance. Short cues appear on compatible glasses during video. The glasses camera stays off."
+                     : "Short cues appear on compatible glasses when you share their camera. Dismiss the card or wait eight seconds. Voice stays on.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             // Setup instructions
@@ -572,6 +572,8 @@ struct SettingsView: View {
                 } else {
                     Text("Open the hinges and allow the Wi-Fi connection when prompted. You may need cellular data while the camera streams.")
                 }
+            } else if activeFrameSource == .iPhone && config.displayCues == true {
+                Text("Pair Meta Ray-Ban Display in Meta AI and register this app. No glasses camera permission is needed. Voice stays on.")
             } else {
                 Text("Pair your Meta Ray-Ban smart glasses to use their camera as a live video source.")
             }
@@ -951,16 +953,16 @@ struct RayBanInstructionsView: View {
                     sectionHeader("Step 2: Enable Developer Mode", icon: "wrench.and.screwdriver")
                     stepView(5, "In the Meta AI app, go to:\nSettings → Your glasses → Developer Mode")
                     stepView(6, "Toggle Developer Mode ON")
-                    stepView(7, "Restart your glasses:\n• Hold the button for 15 seconds to power off\n• Press the button to power back on")
+                    stepView(7, "Follow any prompts in Meta AI. Keep both hinges open.")
 
                     Divider()
 
                     sectionHeader("Step 3: Connect in VisionClaude", icon: "eyeglasses")
                     stepView(8, "Return to VisionClaude")
-                    stepView(9, "Go to Settings → Camera Source → select Meta Ray-Ban")
-                    stepView(10, "Tap Connect Glasses via Meta AI and approve registration.")
-                    stepView(11, "Allow the glasses camera. If you have a Display model you can enable short replies.")
-                    stepView(12, "For a live model, start voice first, then share the camera. Accept the Wi-Fi prompt.")
+                    stepView(9, "In Settings, tap Connect Glasses via Meta AI and approve registration.")
+                    stepView(10, "For a side view, choose iPhone Camera. For first-person video, choose Meta Ray-Ban and allow its camera.")
+                    stepView(11, "On Meta Ray-Ban Display, turn on Show short replies on Display for either view.")
+                    stepView(12, "Start voice, then share video. Accept the Wi-Fi prompt if using the glasses camera.")
 
                     Divider()
 

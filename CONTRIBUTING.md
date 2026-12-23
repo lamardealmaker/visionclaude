@@ -26,7 +26,8 @@ ClaudeVision/
 ├── server/           # Node.js gateway server
 │   ├── src/          # TypeScript source
 │   ├── skills/       # Built-in SKILL.md files
-│   └── .env          # API keys (never commit this)
+│   ├── .env          # Claude gateway only, never commit
+│   └── .env.live     # Live broker only, never commit
 ├── ios/              # Swift iOS app
 │   ├── ClaudeVision/ # App source code
 │   └── project.yml   # XcodeGen project definition
@@ -44,7 +45,12 @@ From `ClaudeVision/ios`, run these checks without starting a call:
 ```bash
 swiftc ClaudeVision/Models/{ChatModels,ClaudeConfig,LiveSession}.swift Tests/LiveChecks.swift -o /tmp/vision-live-checks
 /tmp/vision-live-checks
+swiftc -DTEST_WEARABLES ClaudeVision/Models/{ChatModels,LiveSession}.swift \
+  ClaudeVision/Services/{FrameSource,RayBanManager}.swift Tests/Glasses*.swift -o /tmp/vision-glasses-checks
+/tmp/vision-glasses-checks
 ```
+
+The second command compiles the actual glasses manager against local test doubles, not Meta's SDK. It checks capability selection, delayed callbacks, permission denial, cue lifetimes, quick re-share and cleanup. It does not test Bluetooth or Wi-Fi, native SDK compatibility, or hardware.
 
 Keep the checked-in Xcode project and `project.yml` in sync. No provider credentials belong in either file. The [device checklist](ClaudeVision/docs/LIVE.md#device-checklist) covers the tests that a build cannot perform.
 

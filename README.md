@@ -43,7 +43,7 @@
 
 The live broker only sets up the connection. Media travels over WebRTC between the phone and the selected provider. Start voice explicitly, share the iPhone or glasses camera separately, and tap End when done. Provider usage can incur charges. See the [model evidence and architecture](ARCHITECTURE.md).
 
-For practice, choose **Coach** and ask for one cue between reps. On Meta Ray-Ban Display, optionally show short replies on the lens. This is a coaching aid, not a rep counter or a ball tracker.
+For practice, put the iPhone on a tripod to the side, select **iPhone Camera**, and turn on **Show short replies on Display**. Choose **Coach** and ask for one cue between reps. The phone can see your stance and finish while Meta Ray-Ban Display shows the cue. The glasses camera stays off. For a first-person view instead, select **Meta Ray-Ban**. [Compare the two setups](ClaudeVision/docs/LIVE.md#glasses-and-display).
 
 ## Set up the original Claude Code channel
 

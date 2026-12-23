@@ -217,7 +217,7 @@ struct ContentView: View {
             let mic = viewModel.micEnabled ? "Mic on" : "Muted"
             guard viewModel.sharingCamera else { return "\(mic) · Camera off" }
             let camera = viewModel.frameSourceStatus.isConnected ? viewModel.activeFrameSource.rawValue : "Starting camera"
-            if viewModel.activeFrameSource == .rayBan && viewModel.config.displayCues == true {
+            if viewModel.config.displayCues == true {
                 return "\(mic) · \(camera) · Display: \(viewModel.displayStatus)"
             }
             return "\(mic) · \(camera)"

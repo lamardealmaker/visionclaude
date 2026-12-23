@@ -47,6 +47,11 @@ jobs:
           "$RUNNER_TEMP/checks"
           swiftc -DDEBUG ClaudeVision/Models/{ChatModels,ClaudeConfig,LiveSession}.swift Tests/LiveChecks.swift -o "$RUNNER_TEMP/debug-checks"
           "$RUNNER_TEMP/debug-checks"
+      - name: Simulate glasses lifecycle without the Meta SDK
+        run: |
+          swiftc -DTEST_WEARABLES ClaudeVision/Models/{ChatModels,LiveSession}.swift \
+            ClaudeVision/Services/{FrameSource,RayBanManager}.swift Tests/Glasses*.swift -o "$RUNNER_TEMP/glasses"
+          "$RUNNER_TEMP/glasses"
 
   ios:
     runs-on: xcode-27

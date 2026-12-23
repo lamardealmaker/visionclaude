@@ -1,6 +1,8 @@
 import Foundation
 import Combine
+import CoreVideo
 import UIKit
+import AVFoundation
 
 enum SessionState: String {
     case disconnected = "Disconnected"
@@ -19,9 +21,35 @@ class SessionViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var isProcessing: Bool = false
     @Published var connectionMode: ClaudeBridge.ConnectionMode = .channel
+    @Published private(set) var livePhase = LivePhase.idle
+    @Published private(set) var micEnabled = false
+    @Published private(set) var sharingCamera = false
+    @Published private(set) var videoAvailable = false
+    @Published private(set) var displayStatus = "Off"
+    private var liveCall: LiveCall?
+    private var connectTask: Task<Void, Never>?
+    private var cameraTask: Task<Void, Never>?
+    var usesLive: Bool { config.liveModel != nil }
 
     @Published var config: ClaudeConfig {
         didSet {
+            if config.liveModel != oldValue.liveModel {
+                disconnect()
+                transcript.removeAll()
+                errorMessage = nil
+            } else if !usesLive && (config.gatewayHost != oldValue.gatewayHost ||
+                                     config.gatewayPort != oldValue.gatewayPort ||
+                                     config.channelToken != oldValue.channelToken) {
+                // Don't let an old connection retry with half-edited settings.
+                disconnect()
+            }
+            if config.displayCues != oldValue.displayCues {
+                if activeFrameSource == .iPhone && cameraManager.isRunning && config.displayCues == true {
+                    rayBanManager.startDisplayOnly()
+                } else {
+                    rayBanManager.setDisplayEnabled(config.displayCues == true)
+                }
+            }
             bridge.updateConfig(config)
             speechManager.configureElevenLabs(
                 apiKey: config.elevenLabsAPIKey,
@@ -35,7 +63,11 @@ class SessionViewModel: ObservableObject {
 
     // Frame sources
     @Published var activeFrameSource: FrameSourceType = .iPhone {
-        didSet { switchFrameSource() }
+        didSet {
+            guard activeFrameSource != oldValue else { return }
+            config.useGlasses = activeFrameSource == .rayBan
+            switchFrameSource()
+        }
     }
     @Published var frameSourceStatus: FrameSourceStatus = .disconnected
     @Published var rayBanFrame: UIImage?
@@ -56,6 +88,7 @@ class SessionViewModel: ObservableObject {
     init(config: ClaudeConfig = ClaudeConfig.load()) {
         self.config = config
         self.bridge = ClaudeBridge(config: config)
+        self.activeFrameSource = config.useGlasses == true ? .rayBan : .iPhone
         setupBindings()
         setupBridgeCallbacks()
         setupCodeDetection()
@@ -70,19 +103,27 @@ class SessionViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .assign(to: &$rayBanFrame)
 
-        // Forward Ray-Ban connection status
+        modeManager.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        rayBanManager.$displayStatus.assign(to: &$displayStatus)
         rayBanManager.$connectionStatus
-            .receive(on: RunLoop.main)
-            .sink { [weak self] status in
-                guard let self, self.activeFrameSource == .rayBan else { return }
-                self.frameSourceStatus = status
-            }
+            .sink { [weak self] in self?.cameraStatus($0, source: .rayBan) }
+            .store(in: &cancellables)
+        cameraManager.$connectionStatus
+            .sink { [weak self] in self?.cameraStatus($0, source: .iPhone) }
             .store(in: &cancellables)
 
         // Forward bridge connection state
         bridge.$isConnected
             .receive(on: RunLoop.main)
-            .assign(to: &$isConnected)
+            .sink { [weak self] connected in
+                guard let self, !self.usesLive else { return }
+                self.isConnected = connected
+                if !connected { self.state = .disconnected }
+            }
+            .store(in: &cancellables)
 
         bridge.$mode
             .receive(on: RunLoop.main)
@@ -95,9 +136,10 @@ class SessionViewModel: ObservableObject {
         // When Claude replies via the channel
         bridge.onReply = { [weak self] text, audioUrl in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, !self.usesLive, self.bridge.isConnected else { return }
 
                 self.transcript.append(TranscriptMessage(role: .assistant, text: text))
+                self.rayBanManager.showCue(text)
                 self.isProcessing = false
 
                 if let audioUrl, let url = URL(string: audioUrl) {
@@ -120,7 +162,7 @@ class SessionViewModel: ObservableObject {
 
         bridge.onStatus = { [weak self] status in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, !self.usesLive, self.bridge.isConnected else { return }
                 if status == "connected" {
                     self.state = .idle
                     self.errorMessage = nil
@@ -132,6 +174,7 @@ class SessionViewModel: ObservableObject {
 
         bridge.onDisconnect = { [weak self] in
             Task { @MainActor in
+                guard self?.usesLive == false else { return }
                 self?.state = .disconnected
             }
         }
@@ -151,6 +194,7 @@ class SessionViewModel: ObservableObject {
     }
 
     private func handleDetectedCode(_ code: DetectedCode) {
+        guard !usesLive, isConnected else { return }
         if modeManager.activeMode.id == "qr_scanner" {
             // In QR Scanner mode: automatically send to Claude
             let message = "I scanned a \(code.type) code: \(code.value). What is this?"
@@ -188,9 +232,20 @@ class SessionViewModel: ObservableObject {
     // MARK: - Connection
 
     func connect() async {
+        guard !usesLive else { return }
         errorMessage = nil
+        guard !config.channelToken.isEmpty else {
+            errorMessage = "Add the Claude channel token in Settings, or choose a live model."
+            return
+        }
+        guard config.wsURL != nil else {
+            errorMessage = "Enter the Mac hostname or IPv4 address in Host, and the port separately."
+            return
+        }
 
-        // Try channel mode first (WebSocket -> Claude Code session)
+        _ = await speechManager.requestAuthorization()
+        guard !usesLive, !Task.isCancelled, config.wsURL != nil, !config.channelToken.isEmpty else { return }
+        // The original Claude Code channel is separate from paid live calls.
         bridge.mode = .channel
         bridge.connectWebSocket()
 
@@ -206,11 +261,17 @@ class SessionViewModel: ObservableObject {
     }
 
     func disconnect() {
-        speechManager.stopListening()
+        endLive(immediately: true)
+        if speechManager.isListening { speechManager.stopListening() }
         speechManager.stopSpeaking()
         cameraManager.stop()
         rayBanManager.stop()
         bridge.disconnect()
+        isConnected = false
+        isProcessing = false
+        currentTranscription = ""
+        codeToastMessage = nil
+        codeToastDetectedCode = nil
         frameSourceStatus = .disconnected
         state = .disconnected
     }
@@ -219,11 +280,158 @@ class SessionViewModel: ObservableObject {
         await rayBanManager.register()
     }
 
+    // MARK: - Native live calls (never started by app launch, a reconnect or a mode change)
+
+    func startLive() {
+        guard let model = config.liveModel, livePhase == .idle else { return }
+        let broker: LiveBroker
+        do {
+            broker = try LiveBroker(origin: BrokerOrigin(config.liveBroker))
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        disconnect()
+        transcript.removeAll()
+        errorMessage = nil
+        livePhase = .connecting
+        let call = LiveCall(model: model)
+        liveCall = call
+        let mode = modeManager.activeMode.systemPrompt
+        call.onEvent = { [weak self, weak call] event in
+            guard let self, let call, self.liveCall === call else { return }
+            switch event {
+            case .ready:
+                self.livePhase = .active
+                self.isConnected = true
+                self.micEnabled = true
+                self.state = .listening
+                self.videoAvailable = call.supportsVideo
+                if !call.supportsVideo { self.errorMessage = "The provider accepted audio only." }
+            case .caption(let row):
+                if let index = self.transcript.lastIndex(where: { $0.id == row.id }) {
+                    self.transcript[index].text = row.text
+                } else {
+                    self.transcript.append(row)
+                    if self.transcript.count > 60 { self.transcript.removeFirst() }
+                }
+            case .displayCue(let cue):
+                self.rayBanManager.showCue(cue)
+            case .failure(let message): self.finishLive(error: message)
+            case .ended: self.finishLive()
+            }
+        }
+        connectTask = Task { [weak self] in
+            do {
+                try await call.start(broker: broker, mode: mode)
+            } catch {
+                guard let self, self.liveCall === call, !Task.isCancelled else { return }
+                self.errorMessage = error.localizedDescription
+                self.endLive(immediately: true)
+            }
+        }
+    }
+
+    func endLive(immediately: Bool = false) {
+        guard let liveCall else { return }
+        connectTask?.cancel()
+        livePhase = .ending
+        micEnabled = false
+        stopSharing()
+        liveCall.end(immediately: immediately)
+    }
+
+    private func finishLive(error: String? = nil) {
+        connectTask?.cancel()
+        connectTask = nil
+        liveCall = nil
+        stopSharing()
+        livePhase = .idle
+        state = .disconnected
+        isConnected = false
+        micEnabled = false
+        videoAvailable = false
+        if let error { errorMessage = error }
+        AudioSessionManager.shared.deactivate()
+    }
+
+    func toggleLiveMic() {
+        guard livePhase == .active else { return }
+        micEnabled.toggle()
+        liveCall?.setMicrophone(micEnabled)
+        state = micEnabled ? .listening : .idle
+    }
+
+    func toggleLiveCamera() {
+        guard livePhase == .active, videoAvailable else { return }
+        if sharingCamera {
+            stopSharing()
+            return
+        }
+        errorMessage = nil
+        sharingCamera = true
+        frameSourceStatus = .connecting
+        cameraTask = Task { [weak self] in
+            guard let self else { return }
+            if self.activeFrameSource == .iPhone {
+                let granted = await AVCaptureDevice.requestAccess(for: .video)
+                guard !Task.isCancelled else { return }
+                guard granted else {
+                    self.stopSharing()
+                    self.errorMessage = "Allow camera access in iPhone Settings. Voice is still on."
+                    return
+                }
+            }
+            guard !Task.isCancelled, self.sharingCamera, self.livePhase == .active else { return }
+            self.startActiveFrameSource()
+        }
+    }
+
+    private func stopSharing() {
+        cameraTask?.cancel()
+        cameraTask = nil
+        guard sharingCamera else { return }
+        sharingCamera = false
+        liveCall?.setVideo(false)
+        cameraManager.stop()
+        rayBanManager.stop()
+        frameSourceStatus = .disconnected
+    }
+
+    private func cameraStatus(_ status: FrameSourceStatus, source: FrameSourceType) {
+        guard activeFrameSource == source else { return }
+        frameSourceStatus = status
+        if source == .iPhone && config.displayCues == true {
+            switch status {
+            case .connected: rayBanManager.startDisplayOnly()
+            case .error, .disconnected: rayBanManager.stop()
+            case .connecting: break
+            }
+        }
+        if case .error(let message) = status {
+            errorMessage = message
+            // Both managers stop their capture before publishing a failure.
+            if sharingCamera {
+                sharingCamera = false
+                liveCall?.setVideo(false)
+            }
+        } else if sharingCamera && livePhase == .active {
+            liveCall?.setVideo(status.isConnected)
+            if case .disconnected = status { sharingCamera = false }
+        }
+    }
+
     // MARK: - Frame Source
 
     private func switchFrameSource() {
+        if usesLive {
+            stopSharing()
+            frameSourceStatus = .disconnected
+            return
+        }
         cameraManager.stop()
         rayBanManager.stop()
+        guard isConnected else { return }
 
         if activeFrameSource == .rayBan {
             // Reconfigure audio session for Bluetooth, then route mic
@@ -245,18 +453,25 @@ class SessionViewModel: ObservableObject {
     }
 
     private func startActiveFrameSource() {
+        guard !usesLive || (sharingCamera && livePhase == .active) else { return }
+        let forward: ((CVPixelBuffer) -> Void)? = liveCall.map { call in
+            { [weak call] pixels in call?.push(pixels) }
+        }
         do {
             switch activeFrameSource {
             case .iPhone:
                 cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
+                cameraManager.onLiveFrame = forward
                 try cameraManager.start()
-                frameSourceStatus = .connected
             case .rayBan:
                 rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
+                rayBanManager.onLiveFrame = forward
+                rayBanManager.setDisplayEnabled(config.displayCues == true)
                 try rayBanManager.start()
             }
             errorMessage = nil
         } catch {
+            if usesLive { stopSharing() }
             frameSourceStatus = .error(error.localizedDescription)
             errorMessage = error.localizedDescription
         }
@@ -285,6 +500,7 @@ class SessionViewModel: ObservableObject {
     }
 
     func startListening() {
+        guard !usesLive, isConnected else { return }
         if speechManager.isSpeaking {
             speechManager.stopSpeaking()
         }
@@ -300,7 +516,11 @@ class SessionViewModel: ObservableObject {
     private func setupBindings() {
         speechManager.$transcribedText
             .receive(on: RunLoop.main)
-            .assign(to: &$currentTranscription)
+            .sink { [weak self] text in
+                guard self?.usesLive == false else { return }
+                self?.currentTranscription = text
+            }
+            .store(in: &cancellables)
 
         speechManager.onSpeechPause = { [weak self] text in
             Task { @MainActor in
@@ -311,7 +531,12 @@ class SessionViewModel: ObservableObject {
         speechManager.setPauseThreshold(config.speechPauseThreshold)
 
         NotificationCenter.default.publisher(for: .audioInterruptionBegan)
+            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
+                if self?.usesLive == true {
+                    self?.endLive(immediately: true)
+                    return
+                }
                 self?.speechManager.stopListening()
                 self?.speechManager.stopSpeaking()
                 self?.state = .idle
@@ -327,7 +552,11 @@ class SessionViewModel: ObservableObject {
     }
 
     private func handleUserSpeech(_ text: String) async {
-        guard !isProcessing else { return }
+        guard !usesLive, !isProcessing else { return }
+        guard isConnected else {
+            errorMessage = "Connect to Claude Code first."
+            return
+        }
         isProcessing = true
 
         transcript.append(TranscriptMessage(role: .user, text: text))
@@ -358,6 +587,7 @@ class SessionViewModel: ObservableObject {
                 do {
                     try await bridge.uploadImage(text: fullText, image: imageData, source: source)
                 } catch {
+                    guard !usesLive, isConnected else { return }
                     print("[Session] Upload error, falling back to WS: \(error)")
                     bridge.sendMessage(text: fullText, image: imageData, source: source)
                 }
@@ -365,13 +595,13 @@ class SessionViewModel: ObservableObject {
                 // Small images or text-only: send via WebSocket
                 bridge.sendMessage(text: fullText, image: image, source: source)
             }
-            print("[Session] Sent to channel: \"\(text)\" with \(image != nil ? "image" : "no image") [mode: \(modeManager.activeMode.name)]")
             // Reply comes back via onReply callback — don't set isProcessing = false here
 
         } else {
             // Gateway mode: REST fallback
             do {
                 let response = try await bridge.chatREST(text: fullText, images: image.map { [$0] } ?? [])
+                guard !usesLive else { return }
                 transcript.append(TranscriptMessage(
                     role: .assistant,
                     text: response.text,

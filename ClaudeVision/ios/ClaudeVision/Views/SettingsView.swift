@@ -5,7 +5,7 @@ struct SettingsView: View {
     @Binding var activeFrameSource: FrameSourceType
     let isConnected: Bool
     let frameSourceStatus: FrameSourceStatus
-    let rayBanManager: RayBanManager
+    @ObservedObject var rayBanManager: RayBanManager
     @ObservedObject var modeManager: ModeManager
     let onConnect: () -> Void
     let onConnectGlasses: () -> Void
@@ -14,6 +14,10 @@ struct SettingsView: View {
     @State private var isTesting = false
     @State private var showRayBanInstructions = false
     @State private var showAddCustomMode = false
+    @State private var liveToken = ""
+    @State private var hasSavedToken = false
+    @State private var brokerError: String?
+    @State private var brokerChecked = false
 
     // Anthropic brand accent
     private let accentColor = Color(red: 232/255, green: 123/255, blue: 53/255)
@@ -21,11 +25,13 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                // -- Connection Status --
-                connectionStatusSection
-
-                // -- Server Settings --
-                serverSection
+                assistantSection
+                if config.liveModel == nil {
+                    connectionStatusSection
+                    serverSection
+                } else {
+                    brokerSection
+                }
 
                 // -- Modes --
                 modesSection
@@ -36,16 +42,26 @@ struct SettingsView: View {
                 // -- Meta Ray-Ban Glasses --
                 rayBanSection
 
-                // -- Voice & Speech --
-                voiceSection
-
-                // -- ElevenLabs --
-                elevenLabsSection
+                if config.liveModel == nil {
+                    voiceSection
+                    elevenLabsSection
+                }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.large)
             .tint(accentColor)
+            .onChange(of: config.liveBroker, initial: true) { _, _ in
+                liveToken = ""
+                hasSavedToken = (try? BrokerOrigin(config.liveBroker).savedToken()) != nil
+                brokerChecked = false
+                brokerError = nil
+            }
+            .onChange(of: config.liveModel) { _, _ in
+                testResult = nil
+                brokerError = nil
+                brokerChecked = false
+            }
             .sheet(isPresented: $showRayBanInstructions) {
                 RayBanInstructionsView()
             }
@@ -59,17 +75,107 @@ struct SettingsView: View {
                     }
                     .fontWeight(.semibold)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        onConnect()
-                        dismiss()
-                    } label: {
-                        Text("Connect")
-                            .fontWeight(.semibold)
+                if config.liveModel == nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Connect") {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            onConnect()
+                            dismiss()
+                        }.fontWeight(.semibold)
+                            .disabled(config.wsURL == nil || config.channelToken.isEmpty)
                     }
                 }
             }
+        }
+    }
+
+    private var assistantSection: some View {
+        Section {
+            Picker("Assistant", selection: $config.liveModel) {
+                Text("Claude Code").tag(nil as LiveModel?)
+                ForEach(LiveModel.allCases, id: \.self) { model in
+                    Text(model.name).tag(Optional(model))
+                }
+            }
+            .disabled(isTesting)
+        } footer: {
+            Text(config.liveModel?.detail ?? "Claude Code receives snapshots and messages through your Mac. Choose a live model for direct voice and video without tools.")
+        }
+    }
+
+    private var brokerSection: some View {
+        Section {
+            TextField("https://voice.example.com", text: Binding(
+                get: { config.liveBroker ?? "" }, set: { config.liveBroker = $0 }
+            ))
+            .accessibilityLabel("Live broker address")
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .disabled(isTesting)
+
+            SecureField(hasSavedToken ? "Token saved in Keychain" : "Live broker token", text: $liveToken)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(isTesting)
+                .onChange(of: liveToken) { _, _ in
+                    if !liveToken.isEmpty { brokerChecked = false; brokerError = nil }
+                }
+            Button(action: checkBroker) {
+                HStack {
+                    Label("Check & save", systemImage: "network")
+                    Spacer()
+                    if isTesting { ProgressView() }
+                    if brokerChecked { Label("Saved", systemImage: "checkmark").foregroundStyle(.green) }
+                }
+            }
+            .disabled(isTesting || (!hasSavedToken && liveToken.isEmpty) || config.liveBroker?.isEmpty != false)
+            if let brokerError {
+                Text(brokerError).foregroundStyle(.red).font(.callout)
+            }
+            if hasSavedToken {
+                Button("Forget saved token", role: .destructive) {
+                    do {
+                        try BrokerOrigin(config.liveBroker).forgetToken()
+                        liveToken = ""
+                        hasSavedToken = false
+                        brokerChecked = false
+                        brokerError = nil
+                    } catch { brokerError = error.localizedDescription }
+                }.disabled(isTesting)
+            }
+        } header: {
+            Text("Live broker")
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Use LIVE_TOKEN, not your provider key. This checks the broker configuration without starting a paid call.")
+                if config.liveBroker?.lowercased().hasPrefix("http://") == true {
+                    Text("HTTP exposes the token to your network. Only use a trusted development LAN.").foregroundStyle(.orange)
+                }
+                Text("After saving, tap Done and Start voice. The selected provider receives audio and mode instructions. Camera sharing starts separately.")
+            }
+        }
+    }
+
+    private func checkBroker() {
+        guard let model = config.liveModel else { return }
+        let raw = config.liveBroker
+        let candidate = liveToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        brokerChecked = false
+        brokerError = nil
+        isTesting = true
+        Task {
+            defer { isTesting = false }
+            do {
+                let origin = try BrokerOrigin(raw)
+                let broker = try LiveBroker(origin: origin, token: candidate.isEmpty ? nil : candidate)
+                try await broker.check(model)
+                guard raw == config.liveBroker, model == config.liveModel else { return }
+                if !candidate.isEmpty { try origin.saveToken(candidate) }
+                liveToken = ""
+                hasSavedToken = true
+                brokerChecked = true
+            } catch { brokerError = error.localizedDescription }
         }
     }
 
@@ -143,6 +249,10 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
+            if !config.gatewayHost.isEmpty && config.wsURL == nil {
+                Text("Enter just the hostname or IPv4 address in Host. Use a separate port from 1 to 65535.")
+                    .font(.callout).foregroundStyle(.red)
+            }
 
             // Test Connection Button
             Button {
@@ -174,13 +284,13 @@ struct SettingsView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
-            }
+            }.disabled(isTesting || config.wsURL == nil)
         } header: {
-            Label("Gateway Connection", systemImage: "network")
+            Label("Claude Code channel", systemImage: "network")
                 .textCase(nil)
                 .font(.subheadline.weight(.semibold))
         } footer: {
-            Text("Enter the address of your VisionClaude gateway server. The channel token enables direct Claude Code integration.")
+            Text("Use your Mac's hostname or IPv4 address and the token printed by the Claude Code channel.")
         }
     }
 
@@ -285,7 +395,7 @@ struct SettingsView: View {
                 .textCase(nil)
                 .font(.subheadline.weight(.semibold))
         } footer: {
-            Text("Modes inject specialized context so Claude responds as a domain expert. Toggle built-in modes to show or hide them from the quick selector.")
+            Text("Select a mode before starting a call. Its instructions go to the selected assistant. Hide modes you don't use.")
         }
     }
 
@@ -317,37 +427,39 @@ struct SettingsView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 14) {
-                    settingIcon("timer", color: .purple)
-                    Text("Frame Interval")
-                    Spacer()
-                    Text("\(config.videoFrameInterval, specifier: "%.1f")s")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+            if config.liveModel == nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 14) {
+                        settingIcon("timer", color: .purple)
+                        Text("Frame Interval")
+                        Spacer()
+                        Text("\(config.videoFrameInterval, specifier: "%.1f")s")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $config.videoFrameInterval, in: 0.5...5.0, step: 0.5)
+                        .tint(accentColor)
                 }
-                Slider(value: $config.videoFrameInterval, in: 0.5...5.0, step: 0.5)
-                    .tint(accentColor)
-            }
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 14) {
-                    settingIcon("photo.badge.checkmark", color: .purple)
-                    Text("JPEG Quality")
-                    Spacer()
-                    Text("\(Int(config.videoJPEGQuality * 100))%")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 14) {
+                        settingIcon("photo.badge.checkmark", color: .purple)
+                        Text("JPEG Quality")
+                        Spacer()
+                        Text("\(Int(config.videoJPEGQuality * 100))%")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $config.videoJPEGQuality, in: 0.1...1.0, step: 0.1)
+                        .tint(accentColor)
                 }
-                Slider(value: $config.videoJPEGQuality, in: 0.1...1.0, step: 0.1)
-                    .tint(accentColor)
             }
         } header: {
             Label("Camera Source", systemImage: "camera")
                 .textCase(nil)
                 .font(.subheadline.weight(.semibold))
         } footer: {
-            Text("Choose between the iPhone camera or Meta Ray-Ban glasses for the video feed. Adjust capture rate and quality to balance performance.")
+            Text(config.liveModel == nil ? "Adjust snapshot capture rate and quality for Claude." : "Camera is off at the start of every live call. Choose the view to share when you turn it on.")
         }
     }
 
@@ -416,6 +528,23 @@ struct SettingsView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
+            } else if activeFrameSource == .rayBan && !rayBanManager.hasCameraPermission {
+                Button("Allow glasses camera in Meta AI") {
+                    Task { await rayBanManager.requestCameraPermission() }
+                }
+            }
+            if case .error(let message) = rayBanManager.connectionStatus {
+                Text(message).font(.callout).foregroundStyle(.red)
+            }
+            Toggle("Show short replies on Display", isOn: Binding(
+                get: { config.displayCues == true }, set: { config.displayCues = $0 }
+            ))
+            if config.displayCues == true {
+                Text(activeFrameSource == .iPhone
+                     ? "Set your iPhone on a tripod to see your whole stance. Short cues appear on compatible glasses during video. The glasses camera stays off."
+                     : "Short cues appear on compatible glasses when you share their camera. Dismiss the card or wait eight seconds. Voice stays on.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             // Setup instructions
@@ -441,8 +570,10 @@ struct SettingsView: View {
                 if !rayBanManager.isRegistered {
                     Text("Tap 'Connect Glasses via Meta AI' to register. This will open the Meta AI app for approval.")
                 } else {
-                    Text("Registered but stream not active. Make sure glasses are powered on with hinges open, and Developer Mode is enabled.")
+                    Text("Open the hinges and allow the Wi-Fi connection when prompted. You may need cellular data while the camera streams.")
                 }
+            } else if activeFrameSource == .iPhone && config.displayCues == true {
+                Text("Pair Meta Ray-Ban Display in Meta AI and register this app. No glasses camera permission is needed. Voice stays on.")
             } else {
                 Text("Pair your Meta Ray-Ban smart glasses to use their camera as a live video source.")
             }
@@ -686,7 +817,7 @@ struct AddCustomModeView: View {
                 } header: {
                     Text("System Prompt")
                 } footer: {
-                    Text("Instructions for Claude when this mode is active. Be specific about the expertise and response style you want.")
+                    Text("Instructions for the selected assistant. Describe the expertise and response style you want.")
                 }
 
                 // Quick Actions
@@ -822,16 +953,16 @@ struct RayBanInstructionsView: View {
                     sectionHeader("Step 2: Enable Developer Mode", icon: "wrench.and.screwdriver")
                     stepView(5, "In the Meta AI app, go to:\nSettings → Your glasses → Developer Mode")
                     stepView(6, "Toggle Developer Mode ON")
-                    stepView(7, "Restart your glasses:\n• Hold the button for 15 seconds to power off\n• Press the button to power back on")
+                    stepView(7, "Follow any prompts in Meta AI. Keep both hinges open.")
 
                     Divider()
 
                     sectionHeader("Step 3: Connect in VisionClaude", icon: "eyeglasses")
                     stepView(8, "Return to VisionClaude")
-                    stepView(9, "Go to Settings → Camera Source → select Meta Ray-Ban")
-                    stepView(10, "Tap \"Connect\" — VisionClaude will register with Meta AI")
-                    stepView(11, "You may be redirected to the Meta AI app to approve the connection — tap Allow")
-                    stepView(12, "Once connected, the camera feed from your glasses will appear in VisionClaude")
+                    stepView(9, "In Settings, tap Connect Glasses via Meta AI and approve registration.")
+                    stepView(10, "For a side view, choose iPhone Camera. For first-person video, choose Meta Ray-Ban and allow its camera.")
+                    stepView(11, "On Meta Ray-Ban Display, turn on Show short replies on Display for either view.")
+                    stepView(12, "Start voice, then share video. Accept the Wi-Fi prompt if using the glasses camera.")
 
                     Divider()
 

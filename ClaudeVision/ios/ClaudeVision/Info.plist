@@ -21,16 +21,17 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>NSCameraUsageDescription</key>
-	<string>VisionClaude needs camera access to capture frames for Claude's visual analysis.</string>
+	<string>Share the camera with the assistant you choose for visual questions.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>VisionClaude needs microphone access for voice conversations with Claude.</string>
+	<string>Use the microphone for voice conversations with your chosen assistant.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>VisionClaude uses speech recognition to transcribe your voice for Claude.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>VisionClaude connects to the Claude Gateway server on your local network.</string>
+	<string>Find glasses over Wi-Fi and connect to your Mac for Claude or live call setup.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>
+		<string>_bonjour._tcp</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>VisionClaude uses Bluetooth to connect to Meta Ray-Ban Smart Glasses.</string>
@@ -51,15 +52,11 @@
 	<array>
 		<string>fb-viewapp</string>
 	</array>
-	<key>UISupportedExternalAccessoryProtocols</key>
-	<array>
-		<string>com.meta.ar.wearable</string>
-	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 		<string>bluetooth-peripheral</string>
-		<string>external-accessory</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
@@ -79,9 +76,9 @@
 		<key>AppLinkURLScheme</key>
 		<string>claudevision://</string>
 		<key>MetaAppID</key>
-		<string>925481547016740</string>
+		<string>$(META_APP_ID)</string>
 		<key>ClientToken</key>
-		<string>AR|925481547016740|1308aa9551a5f26ffb9763a60110d88a</string>
+		<string>$(CLIENT_TOKEN)</string>
 		<key>TeamID</key>
 		<string>$(DEVELOPMENT_TEAM)</string>
 		<key>Analytics</key>

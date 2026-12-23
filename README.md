@@ -17,50 +17,55 @@
 </h1>
 
 <p align="center">
-<b>Let Claude see the world through your eyes</b><br>
+<b>Live voice and vision on iPhone and Meta glasses</b><br>
 <sub>Built by <a href="https://github.com/mrdulasolutions">@mrdulasolutions</a></sub>
 </p>
 
 <p align="center">
 <img src="https://img.shields.io/badge/Channel_Mode-Claude_Code_Direct-FF9500?style=flat-square&logo=anthropic&logoColor=white" />
 <img src="https://img.shields.io/badge/iPhone-1080p_@_30fps-FF9500?style=flat-square&logo=apple&logoColor=white" />
-<img src="https://img.shields.io/badge/Ray--Ban_Meta-720p_@_30fps-FF9500?style=flat-square&logo=meta&logoColor=white" />
+<img src="https://img.shields.io/badge/Meta_DAT-1.2.0-FF9500?style=flat-square&logo=meta&logoColor=white" />
 <img src="https://img.shields.io/badge/TTS-ElevenLabs_Flash-FF9500?style=flat-square" />
 </p>
 
 ---
 
-**VisionClaude** turns your iPhone or Meta Ray-Ban Smart Glasses into Claude's eyes and ears. Your phone connects directly to your Claude Code session — speak naturally, and Claude sees what you see, responds with voice, and uses ALL your MCP tools and skills.
+**VisionClaude** has two ways to talk. Choose a live model for a conversation about a changing scene, or keep Claude Code for a single snapshot and tools on your Mac. You choose the route. There is no automatic handoff.
 
-```
-iPhone/Glasses  ──→  Channel Plugin  ──→  Claude Code (Opus)
-  (camera+voice)     (WebSocket)          ALL your MCP tools
-                                          ALL your skills
-                                          Full Cowork session
-```
+## [Set up live voice and video](ClaudeVision/docs/LIVE.md)
 
-## Quick Start (5 minutes)
+| Assistant | When to choose it |
+|---|---|
+| GPT-Live 1.2 + GPT-6.3 Astra | Start here for visual questions and detailed follow-ups. |
+| Gemini Live Duplex 1 | Try natural interruptions and overlapping speech. Beta. |
+| Gemini Live 1 | Try short, turn-based exchanges. |
+| Claude Code | Keep the original snapshot, skills and MCP workflow. Default for existing users. |
+
+The live broker only sets up the connection. Media travels over WebRTC between the phone and the selected provider. Start voice explicitly, share the iPhone or glasses camera separately, and tap End when done. Provider usage can incur charges. See the [model evidence and architecture](ARCHITECTURE.md).
+
+For practice, put the iPhone on a tripod to the side, select **iPhone Camera**, and turn on **Show short replies on Display**. Choose **Coach** and ask for one cue between reps. The phone can see your stance and finish while Meta Ray-Ban Display shows the cue. The glasses camera stays off. For a first-person view instead, select **Meta Ray-Ban**. [Compare the two setups](ClaudeVision/docs/LIVE.md#glasses-and-display).
+
+## Set up the original Claude Code channel
 
 ### What You Need
 
 | Requirement | How to Get It |
 |---|---|
-| macOS 13+ | You probably have this |
-| Node.js 18+ | `brew install node` |
+| Mac with Xcode 27 | For the iPhone build |
+| Node.js 22+ | `brew install node` |
 | Bun | `curl -fsSL https://bun.sh/install \| bash` |
-| Xcode 15+ | Mac App Store |
-| iPhone (iOS 17+) | Physical device, USB cable |
+| iPhone (iOS 17.2+) | Physical device, USB cable |
 | Claude Code CLI | `npm install -g @anthropic-ai/claude-code` |
 
 ### Step 1: Clone and Setup
 
 ```bash
-git clone https://github.com/mrdulasolutions/visionclaude.git
+git clone https://github.com/lamardealmaker/visionclaude.git
 cd visionclaude/ClaudeVision
 ./setup.sh
 ```
 
-The interactive installer handles dependencies, API keys, and Xcode project generation:
+The interactive installer is for the original Claude setup. Live calls use the separate [live guide](ClaudeVision/docs/LIVE.md) and do not require this installer.
 
 <p align="center">
 <img src="ClaudeVision/docs/images/setup-screenshot.png" alt="VisionClaude Setup" width="500" />
@@ -111,20 +116,20 @@ Tap **Connect**. You should see a green status indicator — you're now talking 
 
 ### Step 5: Start Talking
 
-Point your camera at something and say *"What am I looking at?"* — Claude describes it. Say *"Email this to my team"* — Claude uses your email MCP tool. Every tool and skill in your Cowork session is available through voice.
+Tap the mic and ask “What am I looking at?” Claude gets a snapshot alongside your words. Only the Claude channel has access to tools configured in that session. Keep confirmation on for consequential actions.
 
 ---
 
-## Features
+## Claude channel features
 
 ### Vision
 - **iPhone camera** — 1920x1080 (1080p) @ 30fps, continuous autofocus
-- **Meta Ray-Ban glasses** — 1280x720 (720p) @ 30fps via DAT SDK
+- **Meta Ray-Ban glasses**: high-resolution camera stream requested at 15 fps via DAT. Model sampling and local camera rate are different.
 - High-performance `CADisplayLink` renderer (smooth video, not snapshots)
 - 85% JPEG quality for accurate text/brand/object identification
 
 ### Voice
-- **STT**: Apple Speech Recognition (on-device, privacy-first)
+- **STT**: Apple Speech Recognition, on-device when supported
 - **TTS**: ElevenLabs Flash v2.5 with 10 selectable voices, or Apple TTS fallback
 - Tap-to-interrupt: stop Claude mid-sentence
 - Bluetooth mic routing for hands-free glasses operation
@@ -147,43 +152,18 @@ Point your camera at something and say *"What am I looking at?"* — Claude desc
 ### Security
 - **Shared secret token** — auto-generated, required for all connections
 - Token stored at `~/.claude/channels/visionclaude/.channel-token` (owner-only permissions)
-- Health endpoint is public; everything else requires auth
+- Use the legacy channel only on a trusted LAN. It has a public health check and local dashboard endpoints. Never expose the dashboard or tool gateway directly to the internet.
 - Override with `VISIONCLAUDE_TOKEN=your-custom-token` env var
 
-### Auto-Approve Permissions
+### Tool permissions
 
-By default, Claude Code prompts for approval on every action from the phone. Choose your comfort level:
-
-**Replies only** (safest) — add to `.claude/settings.local.json`:
-```json
-{
-  "permissions": {
-    "allow": [
-      "mcp__visionclaude__reply",
-      "mcp__visionclaude__edit_message",
-      "Read(~/.claude/channels/visionclaude/**)"
-    ]
-  }
-}
-```
-
-**All VisionClaude tools** (convenient):
-```bash
-claude --dangerously-load-development-channels "server:visionclaude" \
-  --allowedTools "mcp__visionclaude__*"
-```
-
-**Full hands-free** (use with care — skips ALL prompts):
-```bash
-claude --dangerously-load-development-channels "server:visionclaude" \
-  -p bypassPermissions
-```
+Review tool permissions in Claude Code before letting a voice interaction make changes. Do not automatically approve actions based on text seen on camera. Live models have no access to the channel or tools.
 
 ---
 
-## Gateway Mode (Alternative)
+## Optional Claude REST gateway
 
-If you don't use Claude Code, the standalone gateway server works with just an Anthropic API key:
+This separate REST service is for API clients. The iPhone assistant selector offers Claude Code and the three live models, not this REST server. Set an Anthropic key and a strong `GATEWAY_API_KEY` before running on a trusted network:
 
 ```bash
 cd ClaudeVision/server
@@ -222,20 +202,13 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
 }
 ```
 
-Restart the gateway after changes: `lsof -ti:18790 | xargs kill -9 && npm start`
+Stop and restart the gateway after changing its configuration.
 
 ---
 
-## Meta Ray-Ban Glasses
+## Meta Ray-Ban glasses
 
-1. Install **Meta AI** app → pair glasses via Bluetooth
-2. **Developer Mode**: Meta AI → Settings → your glasses → Developer Mode → ON
-3. Restart glasses (hold button 15s to power off, press to power on)
-4. Register at [developers.meta.com](https://developers.meta.com): Create app → Wearables → iOS config (Team ID + Bundle ID `com.claudevision.app`) → create version → assign to release channel
-5. In VisionClaude: Settings → **Connect Glasses via Meta AI** → Approve
-6. Switch camera source to **Meta Ray-Ban**
-
-The DAT SDK is included via SPM from [facebook/meta-wearables-dat-ios](https://github.com/facebook/meta-wearables-dat-ios).
+Pair in Meta AI, register VisionClaude, and explicitly approve camera access. Choose **Meta Ray-Ban** in Camera Source. Regular glasses provide video and Bluetooth audio; display-capable glasses can also show short cards. See [glasses setup and field tests](ClaudeVision/docs/LIVE.md#glasses-and-display) and [Meta's iOS SDK](https://github.com/meta/meta-wearables-dat-ios).
 
 By using the Wearables Device Access Toolkit, you agree to the [Meta Wearables Developer Terms](https://wearables.developer.meta.com/terms) and [Acceptable Use Policy](https://wearables.developer.meta.com/acceptable-use-policy).
 
@@ -264,30 +237,7 @@ Uses `eleven_flash_v2_5` model for lowest latency.
 
 ## Architecture
 
-```
-ClaudeVision/
-├── channel/                    # Channel Mode (recommended)
-│   ├── server.ts               # MCP channel + WebSocket + dashboard
-│   ├── status.html             # Retro web dashboard
-│   └── package.json
-├── server/                     # Gateway Mode (standalone alternative)
-│   ├── src/
-│   │   ├── index.ts            # Express + branded ASCII console
-│   │   ├── claude-client.ts    # Claude API + vision + tool loop
-│   │   ├── mcp-manager.ts      # MCP server lifecycle (stdio + remote)
-│   │   ├── skill-loader.ts     # SKILL.md auto-discovery
-│   │   └── routes/             # REST endpoints
-│   └── skills/                 # Built-in skills
-├── ios/                        # iOS app (Swift/SwiftUI)
-│   ├── Models/                 # Config, API types
-│   ├── Services/               # Camera, speech, Ray-Ban, bridge
-│   ├── ViewModels/             # Session orchestrator
-│   └── Views/                  # UI (Apple HIG design)
-├── setup.sh                    # Interactive installer
-├── LICENSE                     # MIT
-├── CONTRIBUTING.md
-└── CODE_OF_CONDUCT.md
-```
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the WebRTC setup flow, media and tool boundaries, provider contracts and evaluation plan. Source lives under `ClaudeVision/ios`, `ClaudeVision/server` and `ClaudeVision/channel`.
 
 ---
 

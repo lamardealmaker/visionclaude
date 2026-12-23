@@ -213,7 +213,9 @@ export class MCPManager {
     const transport = new StdioClientTransport({
       command: config.command!,
       args: config.args,
-      env: { ...process.env, ...config.env } as Record<string, string>,
+      // The SDK supplies a safe platform environment (including PATH).
+      // Only pass credentials explicitly configured for this tool.
+      env: config.env,
     });
 
     await client.connect(transport);

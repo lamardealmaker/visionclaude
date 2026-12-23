@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Speech
 import AVFoundation
 
@@ -133,6 +134,7 @@ class SpeechManager: NSObject, ObservableObject {
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private let audioEngine = AVAudioEngine()
+    private var playbackTask: Task<Void, Never>?
 
     // TTS — ElevenLabs (direct REST, no package)
     private var elevenLabsClient: ElevenLabsTTSClient?
@@ -290,6 +292,8 @@ class SpeechManager: NSObject, ObservableObject {
     }
 
     func stopSpeaking() {
+        playbackTask?.cancel()
+        playbackTask = nil
         AudioDataPlayer.shared.stop()
         appleSynthesizer.stopSpeaking(at: .immediate)
         isSpeaking = false
@@ -298,9 +302,11 @@ class SpeechManager: NSObject, ObservableObject {
     /// Play TTS audio from a remote URL (used in channel mode where server generates TTS)
     func playRemoteAudio(url: URL, completion: @escaping () -> Void) {
         isSpeaking = true
-        Task {
+        playbackTask?.cancel()
+        playbackTask = Task {
             do {
                 let (data, response) = try await URLSession.shared.data(from: url)
+                guard !Task.isCancelled else { return }
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                     print("[Speech] Remote audio fetch failed")
                     await MainActor.run { self.isSpeaking = false }
@@ -316,6 +322,7 @@ class SpeechManager: NSObject, ObservableObject {
                     completion()
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 print("[Speech] Remote audio error: \(error)")
                 await MainActor.run { self.isSpeaking = false }
                 completion()
@@ -324,11 +331,13 @@ class SpeechManager: NSObject, ObservableObject {
     }
 
     private func speakWithElevenLabs(_ client: ElevenLabsTTSClient, text: String) {
-        Task {
+        playbackTask?.cancel()
+        playbackTask = Task {
             do {
                 let voiceName = ElevenLabsVoice.voice(for: elevenLabsVoiceId).name
                 print("[Speech] ElevenLabs: synthesizing (voice: \(voiceName))...")
                 let audioData = try await client.synthesize(text: text, voiceId: elevenLabsVoiceId)
+                guard !Task.isCancelled else { return }
                 print("[Speech] ElevenLabs: received \(audioData.count) bytes, playing...")
 
                 AudioDataPlayer.shared.play(data: audioData) { [weak self] in
@@ -339,6 +348,7 @@ class SpeechManager: NSObject, ObservableObject {
                     }
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 print("[Speech] ElevenLabs error: \(error.localizedDescription)")
                 print("[Speech] Falling back to Apple TTS...")
                 speakWithApple(text)

@@ -3,14 +3,16 @@ import MWDATCore
 
 @main
 struct ClaudeVisionApp: App {
-    init() {
+    static let wearablesAvailable: Bool = {
         do {
             try Wearables.configure()
-            print("[App] DAT SDK configured")
+            return true
         } catch {
-            print("[App] DAT SDK configuration failed: \(error)")
+            return false
         }
-    }
+    }()
+
+    init() { _ = Self.wearablesAvailable }
 
     var body: some Scene {
         WindowGroup {
@@ -18,13 +20,13 @@ struct ClaudeVisionApp: App {
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in
                     // Handle Meta AI callback after registration/permission
-                    guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                    guard Self.wearablesAvailable, url.scheme == "claudevision",
+                          let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                           components.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true
                     else {
                         return // Not a DAT SDK callback
                     }
 
-                    print("[App] Received DAT SDK callback: \(url)")
                     Task {
                         do {
                             _ = try await Wearables.shared.handleUrl(url)

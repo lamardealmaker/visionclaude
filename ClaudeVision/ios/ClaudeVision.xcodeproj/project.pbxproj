@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F110CA110000000000000013 /* LiveControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110CA110000000000000023 /* LiveControls.swift */; };
+		F110CA110000000000000010 /* LiveSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110CA110000000000000020 /* LiveSession.swift */; };
+		F110CA110000000000000011 /* LiveBroker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110CA110000000000000021 /* LiveBroker.swift */; };
+		F110CA110000000000000012 /* LiveCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110CA110000000000000022 /* LiveCall.swift */; };
+		F110CA110000000000000014 /* MWDATDisplay in Frameworks */ = {isa = PBXBuildFile; productRef = F110CA110000000000000024 /* MWDATDisplay */; };
+		F110CA110000000000000015 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = F110CA110000000000000025 /* WebRTC */; };
 		0B0D43D05DD7AA9061DBBC52 /* MWDATCore in Frameworks */ = {isa = PBXBuildFile; productRef = 56D471E4C1D0316E974B9E9D /* MWDATCore */; };
 		1A238EAD9D1126CF37177585 /* ClaudeConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0730CD29BE25A17AA11DBD6B /* ClaudeConfig.swift */; };
 		25A8B74F9507C6E8039685DE /* SessionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57FAB5518FCC84C79B8DCA9A /* SessionViewModel.swift */; };
@@ -29,6 +35,11 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		F110CA110000000000000023 /* LiveControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveControls.swift; sourceTree = "<group>"; };
+		F110CA110000000000000020 /* LiveSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSession.swift; sourceTree = "<group>"; };
+		F110CA110000000000000021 /* LiveBroker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBroker.swift; sourceTree = "<group>"; };
+		F110CA110000000000000022 /* LiveCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCall.swift; sourceTree = "<group>"; };
+		F110CA110000000000000026 /* ClaudeVision.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ClaudeVision.entitlements; sourceTree = "<group>"; };
 		04B5455D3CE56E037F92BB98 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0730CD29BE25A17AA11DBD6B /* ClaudeConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeConfig.swift; sourceTree = "<group>"; };
 		3F3069E25AC77AD72DFEB548 /* ClaudeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeBridge.swift; sourceTree = "<group>"; };
@@ -57,6 +68,8 @@
 			files = (
 				0B0D43D05DD7AA9061DBBC52 /* MWDATCore in Frameworks */,
 				26DF4D6AB4300A244E2F9993 /* MWDATCamera in Frameworks */,
+				F110CA110000000000000014 /* MWDATDisplay in Frameworks */,
+				F110CA110000000000000015 /* WebRTC in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -68,6 +81,7 @@
 			children = (
 				485A5E24F72ECE1BCAB326AD /* ChatModels.swift */,
 				0730CD29BE25A17AA11DBD6B /* ClaudeConfig.swift */,
+				F110CA110000000000000020 /* LiveSession.swift */,
 				F97A69C4B33A208E5B740199 /* ModeManager.swift */,
 				43B211DB3670DC6B1096A7F0 /* VisionMode.swift */,
 			);
@@ -87,6 +101,7 @@
 			children = (
 				92D88A83F09D5107BD2F91B6 /* ContentView.swift */,
 				04B5455D3CE56E037F92BB98 /* SettingsView.swift */,
+				F110CA110000000000000023 /* LiveControls.swift */,
 				D0BC356D66DFF1B96A3C1699 /* TranscriptView.swift */,
 			);
 			path = Views;
@@ -116,6 +131,8 @@
 				3F3069E25AC77AD72DFEB548 /* ClaudeBridge.swift */,
 				704D8A46187AD105F8BE0E3F /* FrameSource.swift */,
 				F0160BE25F91F5DE8B717653 /* RayBanManager.swift */,
+				F110CA110000000000000021 /* LiveBroker.swift */,
+				F110CA110000000000000022 /* LiveCall.swift */,
 				ED8607622DE3C3A56C5185B5 /* SpeechManager.swift */,
 			);
 			path = Services;
@@ -135,6 +152,7 @@
 				5F8AA23E7B6922ACB9BDD28E /* Assets.xcassets */,
 				D80B4A559F7D180D8DCE6033 /* ClaudeVisionApp.swift */,
 				8206037DFED6213BCCDF3719 /* Info.plist */,
+				F110CA110000000000000026 /* ClaudeVision.entitlements */,
 				0874139E64E32E93EA1F8905 /* Models */,
 				CC8DB6193D768868734D8483 /* Preview Content */,
 				BCA54CF6CF615CFD7E8C7D4D /* Services */,
@@ -163,6 +181,8 @@
 			packageProductDependencies = (
 				56D471E4C1D0316E974B9E9D /* MWDATCore */,
 				F89EE55D2F5EFD824C5EAAA1 /* MWDATCamera */,
+				F110CA110000000000000024 /* MWDATDisplay */,
+				F110CA110000000000000025 /* WebRTC */,
 			);
 			productName = ClaudeVision;
 			productReference = 98E55A0878E3210165D23655 /* ClaudeVision.app */;
@@ -188,6 +208,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				361638BCA9B14020698AECCB /* XCRemoteSwiftPackageReference "meta-wearables-dat-ios" */,
+				F110CA110000000000000035 /* XCRemoteSwiftPackageReference "WebRTC" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A89D041F911DC9E0739EB6C0 /* Products */;
@@ -221,6 +242,9 @@
 				A2C392605B594915241F310C /* ChatModels.swift in Sources */,
 				724F434A533F1D7D63507D0A /* ClaudeBridge.swift in Sources */,
 				1A238EAD9D1126CF37177585 /* ClaudeConfig.swift in Sources */,
+				F110CA110000000000000010 /* LiveSession.swift in Sources */,
+				F110CA110000000000000011 /* LiveBroker.swift in Sources */,
+				F110CA110000000000000012 /* LiveCall.swift in Sources */,
 				9864E1522823865D7292FA82 /* ClaudeVisionApp.swift in Sources */,
 				C7D9F412F3607F657FC2F90A /* ContentView.swift in Sources */,
 				2F08588A0FA5377BED01C1DB /* FrameSource.swift in Sources */,
@@ -228,6 +252,7 @@
 				7B9EB5C35AA99FFC8E91F8B2 /* RayBanManager.swift in Sources */,
 				25A8B74F9507C6E8039685DE /* SessionViewModel.swift in Sources */,
 				856B82DACC849A0DC24A9525 /* SettingsView.swift in Sources */,
+				F110CA110000000000000013 /* LiveControls.swift in Sources */,
 				6405C8BC1770E52F7FF48717 /* SpeechManager.swift in Sources */,
 				83375B61622FFB28135BDCA2 /* TranscriptView.swift in Sources */,
 				98363E750004AD195EEF95DE /* VisionMode.swift in Sources */,
@@ -288,7 +313,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -306,7 +331,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 29QYBJKC4C;
+				CODE_SIGN_ENTITLEMENTS = ClaudeVision/ClaudeVision.entitlements;
+				CLIENT_TOKEN = "";
+				DEVELOPMENT_TEAM = "";
+				META_APP_ID = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClaudeVision/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -316,7 +344,7 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.claudevision.app;
 				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.9;
+				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
@@ -366,7 +394,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -383,7 +411,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 29QYBJKC4C;
+				CODE_SIGN_ENTITLEMENTS = ClaudeVision/ClaudeVision.entitlements;
+				CLIENT_TOKEN = "";
+				DEVELOPMENT_TEAM = "";
+				META_APP_ID = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClaudeVision/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -393,7 +424,7 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.claudevision.app;
 				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.9;
+				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
@@ -424,15 +455,33 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		361638BCA9B14020698AECCB /* XCRemoteSwiftPackageReference "meta-wearables-dat-ios" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/facebook/meta-wearables-dat-ios";
+			repositoryURL = "https://github.com/meta/meta-wearables-dat-ios";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.5.0;
+				kind = exactVersion;
+				version = 1.2.0;
+			};
+		};
+		F110CA110000000000000035 /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC";
+			requirement = {
+				kind = exactVersion;
+				version = 159.0.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		F110CA110000000000000024 /* MWDATDisplay */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 361638BCA9B14020698AECCB /* XCRemoteSwiftPackageReference "meta-wearables-dat-ios" */;
+			productName = MWDATDisplay;
+		};
+		F110CA110000000000000025 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F110CA110000000000000035 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
 		56D471E4C1D0316E974B9E9D /* MWDATCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 361638BCA9B14020698AECCB /* XCRemoteSwiftPackageReference "meta-wearables-dat-ios" */;

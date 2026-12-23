@@ -10,7 +10,7 @@ Thanks for your interest in contributing to VisionClaude! This guide will help y
    git clone https://github.com/YOUR-USERNAME/visionclaude.git
    cd visionclaude/ClaudeVision
    ```
-3. **Run the setup** to install dependencies:
+3. **Choose your setup**. For native live voice use [the live guide](ClaudeVision/docs/LIVE.md). Only use the original installer for the Claude gateway:
    ```bash
    ./setup.sh
    ```
@@ -26,7 +26,8 @@ ClaudeVision/
 ├── server/           # Node.js gateway server
 │   ├── src/          # TypeScript source
 │   ├── skills/       # Built-in SKILL.md files
-│   └── .env          # API keys (never commit this)
+│   ├── .env          # Claude gateway only, never commit
+│   └── .env.live     # Live broker only, never commit
 ├── ios/              # Swift iOS app
 │   ├── ClaudeVision/ # App source code
 │   └── project.yml   # XcodeGen project definition
@@ -34,6 +35,24 @@ ClaudeVision/
 ```
 
 ## Development Workflow
+
+### Live broker and protocols
+
+From `ClaudeVision/server`, run `npm ci`, `npm run build`, then `npm test`. The tests use the actual HTTP handler and a simulated provider, not API keys. Keep provider endpoints fixed and add a contract test for each negotiated model.
+
+From `ClaudeVision/ios`, run these checks without starting a call:
+
+```bash
+swiftc ClaudeVision/Models/{ChatModels,ClaudeConfig,LiveSession}.swift Tests/LiveChecks.swift -o /tmp/vision-live-checks
+/tmp/vision-live-checks
+swiftc -DTEST_WEARABLES ClaudeVision/Models/{ChatModels,LiveSession}.swift \
+  ClaudeVision/Services/{FrameSource,RayBanManager}.swift Tests/Glasses*.swift -o /tmp/vision-glasses-checks
+/tmp/vision-glasses-checks
+```
+
+The second command compiles the actual glasses manager against local test doubles, not Meta's SDK. It checks capability selection, delayed callbacks, permission denial, cue lifetimes, quick re-share and cleanup. It does not test Bluetooth or Wi-Fi, native SDK compatibility, or hardware.
+
+Keep the checked-in Xcode project and `project.yml` in sync. No provider credentials belong in either file. The [device checklist](ClaudeVision/docs/LIVE.md#device-checklist) covers the tests that a build cannot perform.
 
 ### Gateway Server
 
@@ -69,7 +88,7 @@ open ClaudeVision.xcodeproj
 
 - Android app
 - Additional TTS providers (OpenAI, Google)
-- WebRTC streaming for lower latency
+- On-device WebRTC media statistics for comparing providers
 - Multi-language speech recognition
 - Photo capture mode (high-res snapshots for Claude)
 - Widget for quick access
@@ -127,7 +146,7 @@ open ClaudeVision.xcodeproj
 
 ## Security
 
-- **Never commit API keys** — they belong in `.env` (git-ignored)
+- **Never commit API keys**: use `.env.live` for the live broker and `.env` for the Claude gateway. Both are git-ignored.
 - **Never commit** `node_modules/`, `DerivedData/`, or `.xcuserstate`
 - Report security vulnerabilities privately via GitHub
 

@@ -52,9 +52,10 @@ struct AnyCodable: Decodable {
 }
 
 struct TranscriptMessage: Identifiable {
-    let id = UUID()
+    let id: UUID
     let role: Role
-    let text: String
+    var text: String
+    let assistantName: String
     let timestamp: Date
     let toolCalls: [ToolCallResult]
 
@@ -63,7 +64,9 @@ struct TranscriptMessage: Identifiable {
         case assistant
     }
 
-    init(role: Role, text: String, toolCalls: [ToolCallResult] = []) {
+    init(id: UUID = UUID(), role: Role, text: String, assistantName: String = "Claude", toolCalls: [ToolCallResult] = []) {
+        self.id = id
+        self.assistantName = assistantName
         self.role = role
         self.text = text
         self.timestamp = Date()

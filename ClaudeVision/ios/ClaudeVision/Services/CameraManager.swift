@@ -1,5 +1,7 @@
 import Foundation
 import AVFoundation
+import Combine
+import CoreVideo
 import UIKit
 
 // MARK: - Detected Code Model
@@ -23,6 +25,7 @@ class CameraManager: NSObject, ObservableObject, FrameSource {
     @Published private(set) var connectionStatus: FrameSourceStatus = .disconnected
     @Published var frameCount: Int = 0
     @Published var lastDetectedCode: DetectedCode?
+    var onLiveFrame: ((CVPixelBuffer) -> Void)?
 
     let sourceType: FrameSourceType = .iPhone
 
@@ -30,7 +33,9 @@ class CameraManager: NSObject, ObservableObject, FrameSource {
     private let videoOutput = AVCaptureVideoDataOutput()
     private let metadataOutput = AVCaptureMetadataOutput()
     private let processingQueue = DispatchQueue(label: "camera.processing")
-    private let metadataQueue = DispatchQueue(label: "camera.metadata")
+    private let sessionQueue = DispatchQueue(label: "camera.session", qos: .userInitiated)
+    private let context = CIContext()
+    private var generation = UUID()
     private var lastCaptureTime: Date = .distantPast
     private var frameInterval: TimeInterval = 1.0
     private var jpegQuality: CGFloat = 0.5
@@ -61,9 +66,11 @@ class CameraManager: NSObject, ObservableObject, FrameSource {
 
     func start() throws {
         guard !isRunning else { return }
+        if case .connecting = connectionStatus { return }
 
         if !isConfigured {
             captureSession.beginConfiguration()
+            captureSession.automaticallyConfiguresApplicationAudioSession = false
             // Use 1080p for sharp preview
             captureSession.sessionPreset = .hd1920x1080
 
@@ -99,26 +106,35 @@ class CameraManager: NSObject, ObservableObject, FrameSource {
                 print("[Camera] Could not configure device: \(error)")
             }
 
-            if captureSession.canAddInput(input) {
-                captureSession.addInput(input)
+            guard captureSession.canAddInput(input) else {
+                captureSession.commitConfiguration()
+                throw CameraError.noCameraAvailable
             }
+            captureSession.addInput(input)
 
             // Video output for frame capture
-            videoOutput.setSampleBufferDelegate(self, queue: processingQueue)
+            // Callbacks only forward a pixel buffer or enqueue a JPEG. Keep
+            // lifecycle and privacy checks serialized with the main UI.
+            videoOutput.setSampleBufferDelegate(self, queue: .main)
             videoOutput.alwaysDiscardsLateVideoFrames = true
             // Request high-quality pixel format
             videoOutput.videoSettings = [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
             ]
 
-            if captureSession.canAddOutput(videoOutput) {
-                captureSession.addOutput(videoOutput)
+            guard captureSession.canAddOutput(videoOutput) else {
+                captureSession.commitConfiguration()
+                throw CameraError.noCameraAvailable
+            }
+            captureSession.addOutput(videoOutput)
+            if let connection = videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
             }
 
             // Metadata output for QR/barcode detection
             if captureSession.canAddOutput(metadataOutput) {
                 captureSession.addOutput(metadataOutput)
-                metadataOutput.setMetadataObjectsDelegate(self, queue: metadataQueue)
+                metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
                 // Only set types that the output actually supports
                 let available = metadataOutput.availableMetadataObjectTypes
                 let desired = supportedCodeTypes.filter { available.contains($0) }
@@ -131,33 +147,33 @@ class CameraManager: NSObject, ObservableObject, FrameSource {
         }
 
         connectionStatus = .connecting
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.captureSession.startRunning()
+        let id = generation
+        sessionQueue.async { [weak self, captureSession] in
+            captureSession.startRunning()
+            let started = captureSession.isRunning
             DispatchQueue.main.async {
-                self?.isRunning = true
-                self?.connectionStatus = .connected
-                print("[Camera] Started — capturing frames every \(self?.frameInterval ?? 1)s")
+                guard let self, id == self.generation else { return }
+                self.isRunning = started
+                self.connectionStatus = started ? .connected : .error("Camera could not start.")
             }
         }
     }
 
     func stop() {
-        guard isRunning else { return }
-        captureSession.stopRunning()
+        generation = UUID()
+        onLiveFrame = nil
+        sessionQueue.async { [captureSession] in
+            if captureSession.isRunning { captureSession.stopRunning() }
+        }
+        latestFrame = nil
+        latestImage = nil
+        lastCaptureTime = .distantPast
         isRunning = false
         connectionStatus = .disconnected
     }
 
     func consumeFrame() -> Data? {
-        // Return latest frame but DON'T nil it — keep it available
-        // until a new frame replaces it
-        let frame = latestFrame
-        if frame != nil {
-            print("[Camera] Consuming frame (\(frame!.count) bytes)")
-        } else {
-            print("[Camera] No frame available to consume")
-        }
-        return frame
+        latestFrame
     }
 }
 
@@ -165,23 +181,27 @@ class CameraManager: NSObject, ObservableObject, FrameSource {
 
 extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard isRunning, let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        if let onLiveFrame {
+            onLiveFrame(imageBuffer)
+            return
+        }
         let now = Date()
         guard now.timeIntervalSince(lastCaptureTime) >= frameInterval else { return }
         lastCaptureTime = now
 
-        guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-
-        let ciImage = CIImage(cvPixelBuffer: imageBuffer)
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(ciImage, from: ciImage.extent) else { return }
-
-        let uiImage = UIImage(cgImage: cgImage)
-        guard let jpegData = uiImage.jpegData(compressionQuality: jpegQuality) else { return }
-
-        DispatchQueue.main.async { [weak self] in
-            self?.latestFrame = jpegData
-            self?.latestImage = uiImage
-            self?.frameCount += 1
+        let id = generation
+        processingQueue.async { [weak self, context, jpegQuality] in
+            let ciImage = CIImage(cvPixelBuffer: imageBuffer)
+            guard let cgImage = context.createCGImage(ciImage, from: ciImage.extent) else { return }
+            let uiImage = UIImage(cgImage: cgImage)
+            guard let jpegData = uiImage.jpegData(compressionQuality: jpegQuality) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.generation == id else { return }
+                self.latestFrame = jpegData
+                self.latestImage = uiImage
+                self.frameCount += 1
+            }
         }
     }
 }
@@ -190,7 +210,7 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
 
 extension CameraManager: AVCaptureMetadataOutputObjectsDelegate {
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
-        guard let metadataObject = metadataObjects.first,
+        guard isRunning, onLiveFrame == nil, let metadataObject = metadataObjects.first,
               let readableObject = metadataObject as? AVMetadataMachineReadableCodeObject,
               let stringValue = readableObject.stringValue else { return }
 
@@ -211,13 +231,8 @@ extension CameraManager: AVCaptureMetadataOutputObjectsDelegate {
             timestamp: now
         )
 
-        print("[Camera] Detected \(codeType): \(stringValue.prefix(100))")
-
-        DispatchQueue.main.async { [weak self] in
-            self?.lastDetectedCode = detected
-            // Haptic feedback on detection
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        }
+        lastDetectedCode = detected
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 }
 

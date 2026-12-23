@@ -1,7 +1,7 @@
 import Foundation
 
 struct ClaudeConfig: Codable {
-    var gatewayHost: String = "MR-DULA-SOLUTIONS.local"
+    var gatewayHost: String = ""
     var gatewayPort: Int = 18790
     var videoFrameInterval: TimeInterval = 1.0
     var videoJPEGQuality: Double = 0.85
@@ -9,26 +9,29 @@ struct ClaudeConfig: Codable {
     var elevenLabsAPIKey: String = ""
     var elevenLabsVoiceId: String = "21m00Tcm4TlvDq8ikWAM" // Rachel (default)
     var channelToken: String = ""
+    // Optional fields keep profiles saved by the Claude-only build readable.
+    // nil means Claude Code. The separate broker credential lives in Keychain.
+    var liveModel: LiveModel?
+    var liveBroker: String?
+    var displayCues: Bool?
+    var useGlasses: Bool?
 
-    var baseURL: URL {
-        URL(string: "http://\(gatewayHost):\(gatewayPort)")!
-    }
-
-    var wsURL: URL {
+    // A saved setting may be incomplete, including during automatic retries.
+    // The Host field accepts only a hostname or IPv4 address, not a URL or host:port.
+    private func gatewayURL(scheme: String, path: String = "") -> URL? {
+        guard (1...65535).contains(gatewayPort), (1...253).contains(gatewayHost.utf8.count),
+              gatewayHost.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-".contains($0)) }),
+              !gatewayHost.hasPrefix("."), !gatewayHost.contains("..") else { return nil }
         var comps = URLComponents()
-        comps.scheme = "ws"
+        comps.scheme = scheme
         comps.host = gatewayHost
         comps.port = gatewayPort
-        comps.path = "/ws"
-        if !channelToken.isEmpty {
-            comps.queryItems = [URLQueryItem(name: "token", value: channelToken)]
-        }
-        return comps.url!
+        comps.path = path
+        return comps.url
     }
 
-    var chatURL: URL { baseURL.appendingPathComponent("chat") }
-    var healthURL: URL { baseURL.appendingPathComponent("health") }
-    var toolsURL: URL { baseURL.appendingPathComponent("tools") }
+    var baseURL: URL? { gatewayURL(scheme: "http") }
+    var wsURL: URL? { gatewayURL(scheme: "ws", path: "/ws") }
 
     // MARK: - Persistence
 

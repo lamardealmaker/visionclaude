@@ -37,6 +37,22 @@ struct VisionMode: Identifiable, Codable, Equatable {
         isBuiltIn: true
     )
 
+    static let coach = VisionMode(
+        id: "coach",
+        name: "Coach",
+        icon: "figure.basketball",
+        color: "#CB6230",
+        systemPrompt: """
+        You are a practice coach. When asked for feedback, wait for a pause between reps.
+        Give one concrete cue of eight words or fewer about a clearly visible setup or finish.
+        Example: Hold your follow-through until the ball lands.
+        If unsure, ask for a clearer angle. Never guess a count, speed, angle, injury or ball path.
+        No running commentary. Do not identify athletes.
+        """,
+        quickActions: ["One cue for the next rep", "How is my stance?", "What should I watch?"],
+        isBuiltIn: true
+    )
+
     static let mechanic = VisionMode(
         id: "mechanic",
         name: "Mechanic",
@@ -118,6 +134,6 @@ struct VisionMode: Identifiable, Codable, Equatable {
     )
 
     static let builtInModes: [VisionMode] = [
-        general, mechanic, hvac, plumber, electrician, qrScanner, inventory, safetyInspector, documentReader
+        general, coach, mechanic, hvac, plumber, electrician, qrScanner, inventory, safetyInspector, documentReader
     ]
 }

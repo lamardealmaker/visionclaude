@@ -1,0 +1,85 @@
+name: VisionClaude checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+
+concurrency:
+  group: vision-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  broker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: ClaudeVision/server
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test
+
+  swift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: ClaudeVision/ios
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Live protocol and migration checks
+        run: |
+          swift --version
+          swiftc -frontend -parse ClaudeVision/{*.swift,*/*.swift}
+          swiftc ClaudeVision/Models/{ChatModels,ClaudeConfig,LiveSession}.swift Tests/LiveChecks.swift -o "$RUNNER_TEMP/checks"
+          "$RUNNER_TEMP/checks"
+          swiftc -DDEBUG ClaudeVision/Models/{ChatModels,ClaudeConfig,LiveSession}.swift Tests/LiveChecks.swift -o "$RUNNER_TEMP/debug-checks"
+          "$RUNNER_TEMP/debug-checks"
+      - name: Simulate glasses lifecycle without the Meta SDK
+        run: |
+          swiftc -DTEST_WEARABLES ClaudeVision/Models/{ChatModels,LiveSession}.swift \
+            ClaudeVision/Services/{FrameSource,RayBanManager}.swift Tests/Glasses*.swift -o "$RUNNER_TEMP/glasses"
+          "$RUNNER_TEMP/glasses"
+
+  ios:
+    # Both hosts build the iPhone target. A shortage of Apple Silicon
+    # runners must not cancel the compatibility build on an Intel Mac.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            xcode: 27
+          - runner: macos-26-intel
+            xcode: 26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: ClaudeVision/ios
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify Xcode and property lists
+        run: |
+          xcodebuild -version
+          xcodebuild -version | grep -E '^Xcode ${{ matrix.xcode }}(\.|$)'
+          plutil -lint ClaudeVision/Info.plist ClaudeVision/ClaudeVision.entitlements
+      - name: Build iPhone app without signing
+        run: |
+          xcodebuild -quiet -project ClaudeVision.xcodeproj -scheme ClaudeVision \
+            -destination 'generic/platform=iOS' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build

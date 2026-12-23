@@ -11,7 +11,9 @@ extension Color {
 
 struct ContentView: View {
     @StateObject private var viewModel = SessionViewModel()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
+    @State private var brokerConfigured = false
     @State private var textInput = ""
     @State private var hasRequestedPermissions = false
     @State private var isTextFieldFocused = false
@@ -51,16 +53,21 @@ struct ContentView: View {
             // -- Content Layer --
             VStack(spacing: 0) {
                 // -- Top Status Bar --
-                topBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
+                Group {
+                    if let model = viewModel.config.liveModel {
+                        liveTopBar(model)
+                    } else {
+                        topBar
+                    }
+                }.padding(.horizontal, 16).padding(.top, 4)
 
                 // -- Mode Selector Bar --
                 modeSelector
                     .padding(.top, 6)
+                    .disabled(viewModel.livePhase != .idle)
 
                 // -- Quick Actions (shown briefly on mode change) --
-                if showQuickActions {
+                if showQuickActions && !viewModel.usesLive {
                     quickActionBar
                         .padding(.horizontal, 12)
                         .padding(.top, 6)
@@ -106,18 +113,30 @@ struct ContentView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
-                // -- Text Input --
-                textInputBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-
-                // -- Bottom Controls (frosted glass) --
-                bottomControls
-                    .padding(.top, 8)
-                    .padding(.bottom, 8)
+                if viewModel.usesLive {
+                    LiveControls(
+                        phase: viewModel.livePhase,
+                        configured: brokerConfigured,
+                        microphone: viewModel.micEnabled,
+                        camera: viewModel.sharingCamera,
+                        videoAvailable: viewModel.videoAvailable,
+                        needsRetry: viewModel.errorMessage != nil,
+                        source: viewModel.activeFrameSource.rawValue,
+                        start: { brokerConfigured ? viewModel.startLive() : openSettings() },
+                        toggleMic: viewModel.toggleLiveMic,
+                        toggleVideo: viewModel.toggleLiveCamera,
+                        end: { viewModel.endLive() }
+                    ).padding(.vertical, 12).padding(.horizontal, 16)
+                } else {
+                    textInputBar
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                    bottomControls
+                        .padding(.vertical, 8)
+                }
             }
         }
-        .sheet(isPresented: $showSettings) {
+        .sheet(isPresented: $showSettings, onDismiss: updateBrokerStatus) {
             SettingsView(
                 config: $viewModel.config,
                 activeFrameSource: $viewModel.activeFrameSource,
@@ -137,18 +156,71 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.2), value: viewModel.errorMessage != nil)
         .animation(.easeInOut(duration: 0.25), value: viewModel.codeToastMessage != nil)
         .onAppear {
+            updateBrokerStatus()
             UIApplication.shared.isIdleTimerDisabled = true
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { viewModel.endLive(immediately: true) }
+        }
         .onDisappear {
+            viewModel.endLive(immediately: true)
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .task {
             guard !hasRequestedPermissions else { return }
             hasRequestedPermissions = true
-            let authorized = await viewModel.speechManager.requestAuthorization()
-            if authorized {
+            if !viewModel.usesLive && !viewModel.config.channelToken.isEmpty {
                 await viewModel.connect()
             }
+        }
+    }
+
+    private func openSettings() { showSettings = true }
+
+    private func updateBrokerStatus() {
+        brokerConfigured = (try? BrokerOrigin(viewModel.config.liveBroker).savedToken()) != nil
+    }
+
+    private func liveTopBar(_ model: LiveModel) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: viewModel.isConnected ? "waveform" : "waveform.slash")
+                .foregroundStyle(viewModel.isConnected ? Color.green : .secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.name).font(.headline)
+                Text(liveStatus).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if viewModel.livePhase == .idle {
+                if !viewModel.transcript.isEmpty {
+                    Button { Task { await viewModel.resetConversation() } } label: {
+                        Image(systemName: "trash").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Clear local transcript")
+                }
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape.fill").frame(width: 44, height: 44)
+                }.accessibilityLabel("Assistant and camera settings")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var liveStatus: String {
+        switch viewModel.livePhase {
+        case .idle: return "Not connected"
+        case .connecting: return "Connecting"
+        case .ending: return "Ending call"
+        case .active:
+            let mic = viewModel.micEnabled ? "Mic on" : "Muted"
+            guard viewModel.sharingCamera else { return "\(mic) · Camera off" }
+            let camera = viewModel.frameSourceStatus.isConnected ? viewModel.activeFrameSource.rawValue : "Starting camera"
+            if viewModel.config.displayCues == true {
+                return "\(mic) · \(camera) · Display: \(viewModel.displayStatus)"
+            }
+            return "\(mic) · \(camera)"
         }
     }
 
@@ -156,7 +228,26 @@ struct ContentView: View {
 
     @ViewBuilder
     private var cameraLayer: some View {
-        if viewModel.activeFrameSource == .iPhone {
+        if viewModel.usesLive && !viewModel.sharingCamera {
+            ZStack {
+                Color.black
+                if viewModel.transcript.isEmpty && viewModel.livePhase == .idle {
+                    VStack(spacing: 12) {
+                        Image(systemName: viewModel.activeFrameSource.icon)
+                            .font(.system(size: 40, weight: .light))
+                            .foregroundStyle(Color.anthropicOrange)
+                            .accessibilityHidden(true)
+                        Text(viewModel.modeManager.activeMode.name)
+                            .font(.title2.bold())
+                        Text("Voice first. Share your \(viewModel.activeFrameSource == .rayBan ? "glasses" : "iPhone") camera when you choose.")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 290)
+                    }.padding(.horizontal, 20)
+                }
+            }
+        } else if viewModel.activeFrameSource == .iPhone {
             CameraPreviewView(session: viewModel.cameraManager.captureSession)
         } else {
             ZStack {
@@ -311,9 +402,7 @@ struct ContentView: View {
                     .frame(width: 8, height: 8)
                     .shadow(color: viewModel.isConnected ? .green.opacity(0.5) : .red.opacity(0.5), radius: 4)
 
-                Image(systemName: viewModel.connectionMode == .channel ? "bolt.fill" : "globe")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(viewModel.isConnected ? .white : .white.opacity(0.5))
+                Text("Claude").font(.caption.weight(.semibold))
 
                 Image(systemName: viewModel.activeFrameSource.icon)
                     .font(.system(size: 11, weight: .medium))
@@ -354,9 +443,10 @@ struct ContentView: View {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 36, height: 36)
+                    .frame(width: 44, height: 44)
                     .background(.ultraThinMaterial, in: Circle())
             }
+            .accessibilityLabel("Assistant and camera settings")
         }
     }
 
@@ -372,7 +462,7 @@ struct ContentView: View {
             Text(viewModel.currentTranscription)
                 .font(.subheadline)
                 .foregroundStyle(.white)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -445,7 +535,7 @@ struct ContentView: View {
             Text(error)
                 .font(.caption)
                 .foregroundStyle(.white)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
 
             Spacer()
 
@@ -461,7 +551,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color(red: 0.59, green: 0.1, blue: 0.13), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: - Text Input Bar
@@ -519,6 +609,8 @@ struct ContentView: View {
                     viewModel.interruptSpeaking()
                 } else if viewModel.isConnected {
                     viewModel.toggleListening()
+                } else if viewModel.config.channelToken.isEmpty {
+                    openSettings()
                 } else {
                     Task { await viewModel.connect() }
                 }

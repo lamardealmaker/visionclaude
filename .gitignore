@@ -2,6 +2,7 @@
 node_modules/
 server/node_modules/
 package-lock.json
+!ClaudeVision/server/package-lock.json
 
 # Build output
 server/dist/
@@ -10,6 +11,7 @@ ios/DerivedData/
 
 # Environment (contains API key!)
 .env
+.env.live
 server/.env
 *.env.local
 

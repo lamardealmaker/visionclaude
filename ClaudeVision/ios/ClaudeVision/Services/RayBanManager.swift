@@ -10,7 +10,7 @@ import MWDATDisplay
 #endif
 
 /// A single DAT device session owns the camera, Display, or both. In tripod
-/// mode the iPhone captures the scene and the glasses are output only.
+/// mode the iPhone is the only video source. Bluetooth audio is independent.
 @MainActor
 final class RayBanManager: ObservableObject, FrameSource {
     @Published private(set) var latestFrame: Data?

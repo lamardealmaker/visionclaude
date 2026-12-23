@@ -47,7 +47,7 @@ Pair the glasses in Meta AI and enable Developer Mode for a development build. I
 
 ### Side view for practice
 
-1. Set the iPhone on a tripod so its rear camera sees your whole stance and finish. Select **iPhone Camera** in Settings, then turn on **Show short replies on Display**. The glasses are an output device only. You do not need permission to use their camera.
+1. Set the iPhone on a tripod so its rear camera sees your whole stance and finish. Select **iPhone Camera** in Settings, then turn on **Show short replies on Display**. The iPhone is the only video source. The glasses camera stays off and needs no permission. The call can still use the glasses' Bluetooth microphone.
 2. Choose **Coach**, tap **Start voice**, then **Share video**. Wait for **Display: Ready**. During a break, hold the finish and ask, “Give me one cue for the next rep.”
 3. Dismiss the card or let it clear after eight seconds. **Stop video** closes the camera and the card. The app does not save clips. Speech stays on; this is not a silent mode.
 

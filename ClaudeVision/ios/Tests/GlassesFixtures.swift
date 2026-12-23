@@ -28,7 +28,7 @@ enum Registration { case registered, available }
 enum Permission { case camera }
 enum Consent { case granted, denied }
 enum DeviceError: Error { case dwaOutOfStuRange, unavailable }
-enum DeviceSessionState { case started, stopped, stopping, paused, idle }
+enum DeviceSessionState { case idle, starting, started, paused, stopping, stopped }
 enum StreamState { case stopping, stopped, waitingForDevice, starting, streaming, paused }
 enum StreamError: Error { case permissionDenied, other }
 enum DisplayState { case starting, started, stopping, stopped }

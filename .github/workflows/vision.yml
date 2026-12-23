@@ -54,7 +54,17 @@ jobs:
           "$RUNNER_TEMP/glasses"
 
   ios:
-    runs-on: xcode-27
+    # Both hosts build the iPhone target. A shortage of Apple Silicon
+    # runners must not cancel the compatibility build on an Intel Mac.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            xcode: 27
+          - runner: macos-26-intel
+            xcode: 26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 22
     defaults:
       run:
@@ -63,9 +73,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify Xcode 27 and property lists
+      - name: Verify Xcode and property lists
         run: |
-          xcodebuild -version | grep -E '^Xcode 27(\.|$)'
+          xcodebuild -version
+          xcodebuild -version | grep -E '^Xcode ${{ matrix.xcode }}(\.|$)'
           plutil -lint ClaudeVision/Info.plist ClaudeVision/ClaudeVision.entitlements
       - name: Build iPhone app without signing
         run: |
